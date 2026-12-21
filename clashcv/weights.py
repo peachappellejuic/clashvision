@@ -6,6 +6,7 @@ import json
 import os
 import shutil
 import subprocess
+import tempfile
 import urllib.error
 import urllib.request
 import zipfile
@@ -65,6 +66,34 @@ def _asset_urls(token: str) -> dict[str, str]:
     return {a["name"]: a["url"] for a in release.get("assets", [])}
 
 
+def import_weights(source: Path, out: str | Path = "weights", force: bool = False) -> None:
+    """Verify both PyTorch models before installing either. No network or model loading."""
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=out) as staging:
+        pending = []
+        for name in ("best.pt", "cards.pt"):
+            src, dst = source / name, out / name
+            if not src.is_file():
+                raise SystemExit(f"missing model file: {src}")
+            tmp = Path(staging) / name
+            shutil.copyfile(src, tmp)
+            expected = WEIGHTS[name][0]
+            actual = _sha256(tmp)
+            if actual != expected:
+                raise SystemExit(f"checksum mismatch for {src}: expected {expected}, got {actual}")
+            if dst.exists():
+                if dst.samefile(src) or _sha256(dst) == expected:
+                    print(f"verified {dst}")
+                    continue
+                if not force:
+                    raise SystemExit(f"{dst} differs from the release. Choose another --out or use --force")
+            pending.append((tmp, dst))
+        for tmp, dst in pending:
+            tmp.replace(dst)
+            print(f"installed {dst}")
+
+
 def download(out: str | Path = "weights", force: bool = False) -> list[Path]:
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
@@ -91,7 +120,11 @@ def download(out: str | Path = "weights", force: bool = False) -> list[Path]:
             with urllib.request.urlopen(_request(url, token, accept)) as r, open(tmp, "wb") as f:
                 shutil.copyfileobj(r, f)
         except urllib.error.HTTPError as e:
-            if e.code in (401, 403, 404):
+            if e.code == 404:
+                raise SystemExit(f"HTTP 404: {REPO} release {RELEASE} or asset {name} is missing "
+                                 "or inaccessible. Check release publication and access, or use "
+                                 "--from-dir FOLDER with best.pt and cards.pt.") from None
+            if e.code in (401, 403):
                 hint = ("check that the token can read the repo" if token else
                         "if the repo is private, set GITHUB_TOKEN (or log in with `gh auth login`)")
                 raise SystemExit(f"cannot download {name} from {REPO} release {RELEASE} "

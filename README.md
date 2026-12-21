@@ -45,6 +45,14 @@ python -m clashcv download-weights      # -> weights/best.pt, cards.pt, best_int
 python -m clashcv annotate match.mp4 labelled.mp4 --weights weights/best.pt --cards weights/cards.pt
 ```
 
+If the release is unavailable, copy `best.pt` and `cards.pt` from the training
+machine into one folder. From this checkout run
+`python -m clashcv download-weights --from-dir "PATH_TO_FOLDER"`.
+This checks both files against the pinned v0.1.0 SHA-256 hashes before installing
+either into `weights/`. It skips the optional OpenVINO archive. A mismatch
+may indicate a different checkpoint. Ask the trainer to confirm the version.
+`--force` allows replacing existing files and always checks the incoming hashes.
+
 If the repo is private (collaborators), the download needs a GitHub login. It
 uses `$GITHUB_TOKEN` / `$GH_TOKEN`, or `gh auth token` if you have the GitHub
 CLI logged in. A fine-grained token with read-only **Contents** access to this

@@ -6,8 +6,6 @@ import json
 import time
 from pathlib import Path
 
-import cv2
-
 from .config import ScreenConfig
 
 
@@ -16,6 +14,7 @@ def _cfg(a) -> ScreenConfig:
 
 
 def cmd_calibrate(a):
+    import cv2
     cfg = _cfg(a)
     img = cv2.imread(a.frame)
     if img is None:
@@ -30,6 +29,7 @@ def cmd_calibrate(a):
 
 
 def cmd_extract_frames(a):
+    import cv2
     from .capture import VideoSource
     from .regions import crop
 
@@ -44,6 +44,7 @@ def cmd_extract_frames(a):
 
 def cmd_extract_cards(a):
     """Dump hand-card crops for labelling into data/cards/<name>/."""
+    import cv2
     from .capture import VideoSource
     from .regions import crop
 
@@ -137,6 +138,7 @@ def _auto_crop(frame):
 
 
 def cmd_run(a):
+    import cv2
     from .capture import open_source
     from .visualize import Renderer
 
@@ -197,6 +199,7 @@ def cmd_run(a):
 
 def cmd_annotate(a):
     """Video in -> labelled video out (same as `run --save`, with the source's fps)."""
+    import cv2
     cap = cv2.VideoCapture(a.video)
     fps = cap.get(cv2.CAP_PROP_FPS) or 30
     cap.release()
@@ -236,8 +239,10 @@ def cmd_export_det(a):
 
 
 def cmd_download_weights(a):
-    from .weights import download
+    from .weights import download, import_weights
 
+    if a.from_dir is not None:
+        return import_weights(a.from_dir, a.out, force=a.force)
     download(a.out, force=a.force)
 
 
@@ -370,6 +375,7 @@ def main(argv=None):
     s.add_argument("--imgsz", help="h,w network input (default: matches the arena crop)")
 
     s = add("download-weights", cmd_download_weights, "download the pretrained detector + card classifier")
+    s.add_argument("--from-dir", type=Path, help="verify and import best.pt and cards.pt offline")
     s.add_argument("--out", default="weights"); s.add_argument("--force", action="store_true")
 
     s = add("demo", cmd_demo, "self-contained demo: builds fake assets, trains, and runs (no game files needed)")
