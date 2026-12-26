@@ -275,6 +275,61 @@ def cmd_download_weights(a):
     download(a.out, force=a.force)
 
 
+def cmd_review(a):
+    from .review.server import serve
+    from .review.store import ReviewStore
+
+    store = ReviewStore(a.dir)
+    if a.videos:
+        from .detection import ComboDetector
+        from .review.select import LOW, select_frames
+
+        if not a.weights:
+            raise SystemExit("pass --weights, the detector that should pre-label the frames")
+        for v in a.videos:
+            cap_frame = _first_frame(v)
+            crop = tuple(map(int, a.crop.split(","))) if a.crop else _auto_crop(cap_frame)
+            w, h = (crop[2], crop[3]) if crop else (cap_frame.shape[1], cap_frame.shape[0])
+            cfg = _cfg(a)
+            if not a.config:
+                cfg.apply_aspect(w, h)
+            det = ComboDetector.from_weights([a.weights], cfg, conf=LOW, device=a.device)
+            store.set_names([det.detectors[0].names[k] for k in sorted(det.detectors[0].names)])
+            print(f"scanning {v} for frames worth reviewing")
+            n = select_frames(v, det, cfg, store, n=a.frames, crop=crop, auto_calibrate=not a.config)
+            print(f"queued {n} frames")
+    if not store.ids():
+        raise SystemExit(f"nothing to review in {a.dir} - pass a recording: review match.mp4 --weights best.pt")
+    if not a.no_serve:
+        serve(store, a.port, open_browser=not a.no_browser)
+
+
+def _first_frame(video: str):
+    """A frame from the middle: recordings often start on a black or loading screen."""
+    import cv2
+
+    cap = cv2.VideoCapture(video)
+    cap.set(cv2.CAP_PROP_POS_FRAMES, int(cap.get(cv2.CAP_PROP_FRAME_COUNT)) // 2)
+    ok, f = cap.read()
+    cap.release()
+    if not ok:
+        raise SystemExit(f"cannot read {video}")
+    return f
+
+
+def cmd_review_build(a):
+    from .review import build
+
+    y = build(a.dir, a.base, a.holdout, a.repeat)
+    print(f"wrote {y}\ntrain with: python -m clashcv train-det {y} --model <your best.pt> --epochs 40 --device 0")
+
+
+def cmd_review_score(a):
+    from .review import score
+
+    score(a.dir, a.weights, a.holdout, a.all, a.conf, a.device)
+
+
 def cmd_demo(a):
     import os
     import sys
@@ -408,6 +463,28 @@ def main(argv=None):
     s = add("download-weights", cmd_download_weights, "download the pretrained detector + card classifier")
     s.add_argument("--from-dir", type=Path, help="verify and import best.pt and cards.pt offline")
     s.add_argument("--out", default="weights"); s.add_argument("--force", action="store_true")
+
+    s = add("review", cmd_review, "check and fix the model's labels in your browser, to train on")
+    s.add_argument("videos", nargs="*", help="recordings to pick frames from (none = continue reviewing)")
+    s.add_argument("--dir", default="review", help="folder holding the review queue and your labels")
+    s.add_argument("--weights", help="detector that pre-labels the frames")
+    s.add_argument("--frames", type=int, default=60, help="frames to queue per recording")
+    s.add_argument("--crop", help="x,y,w,h of the phone screen inside the video (default: auto)")
+    s.add_argument("--device", default=None); s.add_argument("--port", type=int, default=8765)
+    s.add_argument("--no-browser", action="store_true", help="don't open the page automatically")
+    s.add_argument("--no-serve", action="store_true", help="only queue frames")
+
+    s = add("review-build", cmd_review_build, "turn reviewed frames into a training set")
+    s.add_argument("--dir", default="review")
+    s.add_argument("--base", help="original training set to mix in, e.g. data/cr (keeps old troops from being forgotten)")
+    s.add_argument("--holdout", nargs="*", help="recording names kept out of training, for review-score")
+    s.add_argument("--repeat", type=int, default=5, help="times each reviewed frame is shown per epoch")
+
+    s = add("review-score", cmd_review_score, "compare detectors on your reviewed frames")
+    s.add_argument("weights", nargs="+"); s.add_argument("--dir", default="review")
+    s.add_argument("--holdout", nargs="*"); s.add_argument("--conf", type=float, default=0.35)
+    s.add_argument("--all", action="store_true", help="also score on frames used for training")
+    s.add_argument("--device", default=None)
 
     s = add("demo", cmd_demo, "self-contained demo: builds fake assets, trains, and runs (no game files needed)")
     s.add_argument("--out", default="runs/demo", help="cache folder (reused on later runs)")

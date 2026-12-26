@@ -172,6 +172,24 @@ game's. Objects that are mostly hidden are left out of the labels. Mixing in
 your hand-labelled real frames will help. For many classes, train several
 specialised models and pass them all with `--weights a.pt b.pt` (combo).
 
+**4b. Fix the model's mistakes and retrain (recommended).** The detector labels
+your recording and picks the frames it struggled with, plus some random ones.
+You correct them in a browser page: click a wrong label and type what it really
+is, drag a box around anything it missed, press Enter for the next frame. A fix
+carries over to the same troop in the frames still to review.
+```bash
+python -m clashcv review match1.mp4 match2.mp4 --weights weights/best.pt   # queue frames, open the page
+python -m clashcv review                                                  # continue later
+python -m clashcv review-build --base data/cr                             # reviewed frames + original data
+python -m clashcv train-det review/data.yaml --model weights/best.pt --epochs 40 --device 0
+python -m clashcv review-score weights/best.pt runs/detect/clash/weights/best.pt   # old vs new
+```
+Only switch to the new weights if `review-score` says they're better. It scores
+on a whole match kept out of training, so review at least two. Box *every* troop
+in a frame before moving on: anything left unlabelled teaches the model that
+nothing is there. Always pass `--base`, or training forgets the other troops.
+New names are allowed, but need about 30+ examples to be learned.
+
 **5. Card classifier.**
 ```bash
 python -m clashcv extract-cards match.mp4 data/cards_raw --every 15
