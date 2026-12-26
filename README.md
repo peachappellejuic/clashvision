@@ -35,7 +35,7 @@ YOLOv8**, so it's easier to install and runs on CPU or GPU.
 ```bash
 python -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt
-pytest            # 20 tests, all procedural (no game assets needed)
+pytest            # all procedural (no game assets needed)
 ```
 
 ## Pretrained models (quickest start)
@@ -67,8 +67,10 @@ repo is enough. Or download the two files from the Releases page and put them in
 
 Limits: the detector only knows units in KataCR's dataset, so troops released
 since then aren't detected. Most cards in the classifier were learned from
-card art only, so check them on your own footage. The defaults assume a
-1080×2400 screen; run `calibrate` (step 2 below) if yours is different. To
+card art only, so check them on your own footage. The mAP above covers only
+the 56 classes that appear in the 585 held-out frames, mostly from the same
+recorder as the training data, so expect less on other phones, tower skins and
+newer cards. To
 train your own models, follow the Workflow section.
 
 ## Speed (live play)
@@ -139,7 +141,12 @@ sudo modprobe v4l2loopback
 scrcpy --v4l2-sink=/dev/video2 --no-video-playback --max-fps 30
 ```
 
-**2. Calibrate screen regions.** Defaults are tuned for 1080×2400. Take one
+**2. Screen regions (usually automatic).** `run` and `annotate` find the layout
+themselves: the elixir bar locates the hand and next card, and the princess
+towers locate the tile grid, tower HP bars and arena crop. This takes a few
+frames once the match is on screen and prints `screen layout calibrated`. Only
+the timer box still comes from a preset. Passing `--config` or
+`--no-auto-calibrate` turns it off. To set regions by hand, take one
 screenshot and check the overlay:
 ```bash
 python -m clashcv calibrate shot.png --out calib.png --dump my_screen.yaml
@@ -203,13 +210,20 @@ python -m clashcv train-policy eps/ --classes data/synth/classes.json
   If no bar is visible, the unit's half of the arena decides. So one class per
   unit type is enough.
 - **Elixir and tower HP** are read from bar fill (rightmost filled column),
-  not OCR. This is faster and isn't thrown off by the digits drawn on the bar.
-- **Action detection.** A hand slot changes, elixir drops by about the card's
-  cost, and a new ally track of the matching unit appears. That track's foot
-  position gives the deploy tile. `CARD_TO_UNITS` in `constants.py` maps cards
-  to the units they spawn.
+  not OCR. Elixir jumps must persist for a moment to count. Tower HP is `None`
+  while hidden and 0 once the tower is destroyed, which is decided from the
+  detected towers, because red ground looks like a full enemy bar.
+- **Tracking.** Boxes are matched to where each track should be by now, class and
+  side are voted over the track, and a unit is reported from its 3rd frame.
+- **Action detection.** A played card leaves its slot empty for about a second
+  and a *different* card replaces it; a cancelled drag brings the same card
+  back. The elixir drop then gives the time and the new unit (or, for flying
+  spells, the "-cost" popup) gives the tile. Plays are reported 1-3 s late, with
+  `frame_idx` set to the actual play. `units_for_card` in `constants.py` maps
+  cards to the units they spawn.
 - **Coordinates.** Everything is in relative screen boxes and an 18×32 tile
-  grid, so any resolution with the same aspect ratio works after calibration.
+  grid. `calibration.py` holds the reference geometry. Pass `t=` (seconds) to
+  `Perceiver.step` for live sources, or set `Perceiver.fps` for recordings.
 
 Use this for research and offline analysis. Automating play in live ladder
 matches is against Supercell's Terms of Service. Use friendly battles or

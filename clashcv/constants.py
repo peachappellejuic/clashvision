@@ -59,6 +59,13 @@ CARD_TO_UNITS: dict[str, list[str]] = {
     "ice-spirit-evolution": ["ice-spirit-evolution", "ice-spirit"], "goblins": ["goblin"], "spear-goblins": ["spear-goblin"],
     "minions": ["minion"], "archers": ["archer"], "bats": ["bat"],
     "goblin-barrel": ["goblin", "goblin-barrel"],
+    "barbarians": ["barbarian"], "wall-breakers": ["wall-breaker"], "guards": ["guard"],
+    "minion-horde": ["minion"], "skeleton-army": ["skeleton"], "royal-hogs": ["royal-hog"],
+    "royal-recruits": ["royal-recruit"], "elite-barbarians": ["elite-barbarian"],
+    "skeleton-dragons": ["skeleton-dragon"], "zappies": ["zappy"], "three-musketeers": ["musketeer"],
+    "goblin-gang": ["goblin", "spear-goblin"], "rascals": ["rascal-boy", "rascal-girl"],
+    "elixir-golem": ["elixir-golem-big"], "phoenix": ["phoenix-big"],
+    "goblin-giant": ["goblin-giant", "spear-goblin"],
     "fireball": ["fireball"], "the-log": ["the-log"], "arrows": ["arrows"], "zap": ["zap"],
 }
 
@@ -87,7 +94,12 @@ SIDE_ALLY, SIDE_ENEMY, SIDE_UNKNOWN = 0, 1, -1
 
 
 def units_for_card(card: str) -> list[str]:
-    return CARD_TO_UNITS.get(card, [card])
+    """Unit classes a card puts on the arena, evolution cards included."""
+    base = card.removesuffix("-evolution")
+    units = [*CARD_TO_UNITS.get(card, []), *CARD_TO_UNITS.get(base, [base])]
+    if card != base:
+        units += [f"{u}-evolution" for u in CARD_TO_UNITS.get(base, [base])]
+    return list(dict.fromkeys(units))
 
 
 # KataCR's detection label list (katacr/constants/label_list.py), in index order.

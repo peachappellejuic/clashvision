@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 import numpy as np
 import pytest
 
@@ -83,14 +85,16 @@ def test_action_detection_and_localisation(tmp_path, cfg):
     hog = Detection((px - 30, py - 80, px + 30, py), 0.9, "hog-rider", SIDE_ALLY)
     knight = Detection((500, 700, 560, 780), 0.9, "knight", SIDE_ENEMY)
 
-    _, acts, _ = per.step(fake_frame(cfg, 7, hand1), [knight])
-    assert acts == []
-    _, acts, _ = per.step(fake_frame(cfg, 3, hand2), [knight])
-    assert acts == []  # pending until the unit shows up
-    _, acts, _ = per.step(fake_frame(cfg, 3.1, hand2), [knight, hog])
+    acts = []
+    for i in range(40):  # 30 fps; the card is played on frame 10
+        e, hand, dets = (7, hand1, [knight]) if i < 10 else (3, hand2, [knight, hog] if i >= 13 else [knight])
+        now = per.step(fake_frame(cfg, e, hand), [replace(d) for d in dets])[1]
+        assert not (now and i < 13)  # pending until the unit shows up
+        acts += now
     assert len(acts) == 1
     a = acts[0]
     assert (a.card, a.slot) == ("hog-rider", 0)
+    assert 10 <= a.frame_idx <= 15  # the play itself, not the later moment it was confirmed
     assert abs(a.tile[0] - 4) <= 1 and abs(a.tile[1] - 18) <= 1
 
 
@@ -98,7 +102,8 @@ def test_state_arrays(cfg):
     per = Perceiver(cfg)
     g = Grid(cfg, W, H)
     px, py = g.tile_center(9, 20)
-    st = per.state(fake_frame(cfg, 4), [Detection((px - 10, py - 30, px + 10, py - 1), 0.9, "knight", SIDE_ALLY)])
+    for _ in range(3):  # units are reported once seen on 3 frames
+        st = per.state(fake_frame(cfg, 4), [Detection((px - 10, py - 30, px + 10, py - 1), 0.9, "knight", SIDE_ALLY)])
     arr = st.to_arrays(["archer", "knight"])
     assert arr["cls_map"][20, 9] == 2 and arr["side_map"][20, 9] == 1
     assert arr["scalars"][0] == pytest.approx(0.4, abs=0.03)
