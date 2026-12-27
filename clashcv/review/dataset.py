@@ -8,9 +8,8 @@ import numpy as np
 
 from ..detection.tracker import _UI
 from ..detection.types import iou_matrix
+from .clip import export_all
 from .store import ReviewStore, full_name
-
-_IMG = {".jpg", ".jpeg", ".png"}
 
 
 def final_boxes(ann: dict) -> list[dict]:
@@ -43,6 +42,7 @@ def build(root: str | Path, base: str | Path | None = None, holdout: list[str] |
     import yaml
 
     store = ReviewStore(root)
+    export_all(store)
     train, val, how = split(store, holdout)
     if not train:
         raise SystemExit("no reviewed frames to train on yet - run `review` first")
@@ -120,6 +120,7 @@ def score(root: str | Path, weights: list[str], holdout: list[str] | None = None
     from ..detection.detector import YoloDetector
 
     store = ReviewStore(root)
+    export_all(store)
     train, val, how = split(store, holdout)
     items = train + val if everything else val
     if not items:

@@ -276,16 +276,17 @@ def cmd_download_weights(a):
 
 
 def cmd_review(a):
+    from .review.clip import clips
     from .review.server import serve
     from .review.store import ReviewStore
 
     store = ReviewStore(a.dir)
     if a.videos:
         from .detection import ComboDetector
-        from .review.select import LOW, select_frames
+        from .review.clip import LOW, scan
 
         if not a.weights:
-            raise SystemExit("pass --weights, the detector that should pre-label the frames")
+            raise SystemExit("pass --weights, the detector that should label the recording")
         for v in a.videos:
             cap_frame = _first_frame(v)
             crop = tuple(map(int, a.crop.split(","))) if a.crop else _auto_crop(cap_frame)
@@ -295,10 +296,9 @@ def cmd_review(a):
                 cfg.apply_aspect(w, h)
             det = ComboDetector.from_weights([a.weights], cfg, conf=LOW, device=a.device)
             store.set_names([det.detectors[0].names[k] for k in sorted(det.detectors[0].names)])
-            print(f"scanning {v} for frames worth reviewing")
-            n = select_frames(v, det, cfg, store, n=a.frames, crop=crop, auto_calibrate=not a.config)
-            print(f"queued {n} frames")
-    if not store.ids():
+            print(f"labelling {v} (once per recording, takes a few minutes)")
+            scan(v, det, cfg, store, crop=crop, auto_calibrate=not a.config)
+    if not clips(store):
         raise SystemExit(f"nothing to review in {a.dir} - pass a recording: review match.mp4 --weights best.pt")
     if not a.no_serve:
         serve(store, a.port, open_browser=not a.no_browser)
@@ -464,15 +464,14 @@ def main(argv=None):
     s.add_argument("--from-dir", type=Path, help="verify and import best.pt and cards.pt offline")
     s.add_argument("--out", default="weights"); s.add_argument("--force", action="store_true")
 
-    s = add("review", cmd_review, "check and fix the model's labels in your browser, to train on")
-    s.add_argument("videos", nargs="*", help="recordings to pick frames from (none = continue reviewing)")
-    s.add_argument("--dir", default="review", help="folder holding the review queue and your labels")
-    s.add_argument("--weights", help="detector that pre-labels the frames")
-    s.add_argument("--frames", type=int, default=60, help="frames to queue per recording")
+    s = add("review", cmd_review, "watch a match with the model's labels in your browser and fix them, to train on")
+    s.add_argument("videos", nargs="*", help="recordings to review (none = continue reviewing)")
+    s.add_argument("--dir", default="review", help="folder holding the recordings and your fixes")
+    s.add_argument("--weights", help="detector that labels the recordings")
     s.add_argument("--crop", help="x,y,w,h of the phone screen inside the video (default: auto)")
     s.add_argument("--device", default=None); s.add_argument("--port", type=int, default=8765)
     s.add_argument("--no-browser", action="store_true", help="don't open the page automatically")
-    s.add_argument("--no-serve", action="store_true", help="only queue frames")
+    s.add_argument("--no-serve", action="store_true", help="only label the recordings")
 
     s = add("review-build", cmd_review_build, "turn reviewed frames into a training set")
     s.add_argument("--dir", default="review")

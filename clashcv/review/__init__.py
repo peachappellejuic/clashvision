@@ -1,6 +1,6 @@
-"""Human-in-the-loop labelling: the model labels frames, you fix what's wrong, then retrain."""
+"""Human-in-the-loop labelling: watch the model label a match, fix what's wrong, then retrain."""
+from .clip import Clip, scan
 from .dataset import build, score
-from .select import select_frames
 from .store import ReviewStore
 
-__all__ = ["ReviewStore", "build", "score", "select_frames"]
+__all__ = ["Clip", "ReviewStore", "build", "scan", "score"]

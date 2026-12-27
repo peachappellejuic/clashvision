@@ -1,22 +1,20 @@
-"""On-disk review queue: one image and one JSON annotation per frame.
+"""Reviewed training frames on disk: one image and one JSON annotation per frame.
 
     <root>/classes.json                 the detector's class names, in index order
     <root>/images/<video>/<frame>.jpg   arena crop, as the detector sees it
-    <root>/ann/<video>/<frame>.json     boxes + review status
+    <root>/ann/<video>/<frame>.json     boxes; only status "done" is trained on
 """
 from __future__ import annotations
 
 import json
 import os
 import re
-import threading
 from pathlib import Path
 
 from ..constants import CARD_NAMES, SIDE_UNKNOWN, split_side, units_for_card
 
 UNKNOWN = "?"  # placeholder class: something is here, a human has to say what
-STATUSES = ("todo", "done", "skipped")
-_NAME = re.compile(r"[a-z][a-z0-9-]{0,39}")
+NAME = re.compile(r"[a-z][a-z0-9-]{0,39}")
 _ID = re.compile(r"[A-Za-z0-9_.-]+/\d+")
 
 
@@ -28,7 +26,6 @@ def full_name(cls: str, side: int) -> str:
 class ReviewStore:
     def __init__(self, root: str | Path):
         self.root = Path(root)
-        self.lock = threading.Lock()
 
     # -- files
     def names(self) -> list[str]:
@@ -70,68 +67,18 @@ class ReviewStore:
         out = [(i, self.load(i)) for i in self.ids()]
         return [(i, a) for i, a in out if status is None or a["status"] == status]
 
-    # -- review
-    def summary(self) -> dict:
-        frames = [dict(id=i, status=a["status"], score=a["score"], reasons=a["reasons"], t=a["t"])
-                  for i, a in self.frames()]
-        frames.sort(key=lambda f: -f["score"])  # most useful first
-        known = sorted({split_side(n)[0] for n in self.names()} | self._added())
+    def remove(self, fid: str) -> None:
+        """Forget a frame's labels (its image stays)."""
+        self._path(fid, "ann").unlink(missing_ok=True)
+
+    # -- names you can type
+    def vocabulary(self, extra: set[str] = frozenset()) -> dict:
+        """Known class names, plus card names that stand for a unit ("skeletons" -> "skeleton")."""
+        added = {b["cls"] for _, a in self.frames() for b in a["boxes"] if b.get("by") == "human"} - {UNKNOWN}
+        known = sorted({split_side(n)[0] for n in self.names()} | added | extra)
         alias = {}
-        for card in CARD_NAMES:  # lets you type the card's name ("skeletons") for its unit
+        for card in CARD_NAMES:
             units = [u for u in units_for_card(card) if u in known]
             if card not in known and units:
                 alias[card] = units[0]
-        return dict(frames=frames, classes=known, aliases=alias)
-
-    def _added(self) -> set[str]:
-        return {b["cls"] for _, a in self.frames() for b in a["boxes"] if b.get("by") == "human"} - {UNKNOWN}
-
-    def save(self, fid: str, status: str, boxes: list[dict], relabels: list[dict]) -> int:
-        """Store a reviewed frame. `relabels` ({track, from, cls, side}) are applied to the
-        same track in frames still to review; returns how many boxes that corrected."""
-        if status not in STATUSES:
-            raise ValueError(f"bad status {status!r}")
-        with self.lock:
-            ann = self.load(fid)
-            clean = [self._clean(b, ann["w"], ann["h"]) for b in boxes]
-            if status == "done" and any(b["cls"] == UNKNOWN and not b["maybe"] for b in clean):
-                raise ValueError("a box still has no name")
-            ann.update(status=status, boxes=clean)
-            self.write(fid, ann)
-            return self._propagate(fid.split("/")[0], fid, relabels)
-
-    @staticmethod
-    def _clean(b: dict, w: int, h: int) -> dict:
-        cls, side = str(b["cls"]), int(b["side"])
-        if cls != UNKNOWN and not _NAME.fullmatch(cls):
-            raise ValueError(f"bad class name {cls!r}: use lower-case letters, digits and dashes")
-        if side not in (-1, 0, 1):
-            raise ValueError(f"bad side {side}")
-        x0, y0, x1, y1 = (float(v) for v in b["xyxy"])
-        x0, x1 = sorted((min(max(x0, 0.0), w), min(max(x1, 0.0), w)))
-        y0, y1 = sorted((min(max(y0, 0.0), h), min(max(y1, 0.0), h)))
-        if not (x1 - x0 >= 2 and y1 - y0 >= 2):  # also catches NaN
-            raise ValueError("box is too small")
-        return dict(cls=cls, side=side, xyxy=[round(v, 1) for v in (x0, y0, x1, y1)],
-                    conf=float(b.get("conf", 1.0)), track=int(b.get("track", -1)),
-                    maybe=bool(b.get("maybe", False)), by="human" if b.get("by") == "human" else "model")
-
-    def _propagate(self, video: str, skip: str, relabels: list[dict]) -> int:
-        rules = {(int(r["track"]), r["from"]): r for r in relabels if int(r["track"]) >= 0}
-        n = 0
-        for fid in self.ids() if rules else []:
-            if fid == skip or not fid.startswith(f"{video}/"):
-                continue
-            ann = self.load(fid)
-            if ann["status"] != "todo":
-                continue
-            changed = 0
-            for b in ann["boxes"]:
-                r = rules.get((b["track"], full_name(b["cls"], b["side"])))
-                if r:
-                    b.update(self._clean({**b, "cls": r["cls"], "side": r["side"]}, ann["w"], ann["h"]))
-                    changed += 1
-            if changed:
-                self.write(fid, ann)
-                n += changed
-        return n
+        return dict(classes=known, aliases=alias)

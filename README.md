@@ -172,23 +172,29 @@ game's. Objects that are mostly hidden are left out of the labels. Mixing in
 your hand-labelled real frames will help. For many classes, train several
 specialised models and pass them all with `--weights a.pt b.pt` (combo).
 
-**4b. Fix the model's mistakes and retrain (recommended).** The detector labels
-your recording and picks the frames it struggled with, plus some random ones.
-You correct them in a browser page: click a wrong label and type what it really
-is, drag a box around anything it missed, press Enter for the next frame. A fix
-carries over to the same troop in the frames still to review.
+**4b. Fix the model's mistakes and retrain (recommended).** Your recording plays
+in the browser with the model's labels moving along with the troops. When one is
+wrong, click the troop, type what it really is and press Enter: the fix covers
+that troop for as long as it's on screen, and the video carries on.
 ```bash
-python -m clashcv review match1.mp4 match2.mp4 --weights weights/best.pt   # queue frames, open the page
+python -m clashcv review match1.mp4 match2.mp4 --weights weights/best.pt   # label once, open the page
 python -m clashcv review                                                  # continue later
-python -m clashcv review-build --base data/cr                             # reviewed frames + original data
+python -m clashcv review-build --base data/cr                             # what you watched + original data
 python -m clashcv train-det review/data.yaml --model weights/best.pt --epochs 40 --device 0
 python -m clashcv review-score weights/best.pt runs/detect/clash/weights/best.pt   # old vs new
 ```
-Only switch to the new weights if `review-score` says they're better. It scores
-on a whole match kept out of training, so review at least two. Box *every* troop
-in a frame before moving on: anything left unlabelled teaches the model that
-nothing is there. Always pass `--base`, or training forgets the other troops.
-New names are allowed, but need about 30+ examples to be learned.
+- **What you play counts as checked** and is trained on (one frame a second, two
+  around your fixes). So pause and fix what you see, or press "Too messy" to
+  leave a bit out.
+- **No label on a troop:** drag a box around it and type its name. The box follows
+  it, but drifts within a second or two. Draw it again where the troop is now and
+  press Enter; the path in between is filled in. Only parts near your boxes, or
+  between two of them at most 2.5 s apart, are trained on.
+- **Dashed yellow labels** are guesses. Unanswered ones are greyed out in training.
+- Only switch to the new weights if `review-score` says they're better. It scores
+  on a whole match kept out of training, so review at least two. Always pass
+  `--base`, or training forgets the other troops. New names need about 30+ examples.
+- Expect about 2.5 MB of disk per second of match in `review/`.
 
 **5. Card classifier.**
 ```bash

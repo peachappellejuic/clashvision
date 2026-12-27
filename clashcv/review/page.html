@@ -1,196 +1,312 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>Review labels</title>
+<html lang="en"><head><meta charset="utf-8"><title>Review match</title><link rel="icon" href="data:,">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
 :root{--bg:#14171c;--panel:#1d2229;--line:#323a45;--text:#e8ebef;--dim:#9aa5b1;--ally:#4da3ff;--enemy:#ff5d5d;--maybe:#ffc247;--ok:#3fbf7f}
-*{box-sizing:border-box}
-body{margin:0;height:100vh;display:grid;grid-template-columns:minmax(0,1fr) 340px;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,sans-serif}
-#stage{display:flex;align-items:center;justify-content:center;padding:10px;min-width:0;min-height:0}
-svg{width:100%;height:calc(100vh - 20px);cursor:crosshair;touch-action:none;user-select:none}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;height:100vh;display:grid;grid-template-columns:minmax(0,1fr) 350px;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,sans-serif}
+main{display:flex;flex-direction:column;min-width:0;height:100vh;padding:10px;gap:8px}
+#stage{flex:1;min-height:0;position:relative}
+#view{position:absolute;inset:0;width:100%;height:100%;cursor:crosshair;touch-action:none}
+#seek{width:100%;height:26px;cursor:pointer;touch-action:none;border-radius:5px;display:block}
+.bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 aside{background:var(--panel);border-left:1px solid var(--line);padding:16px;overflow:auto;display:flex;flex-direction:column;gap:14px}
-h2{font-size:15px;margin:0 0 6px}
-p{margin:0}.dim{color:var(--dim);font-size:13px}
-progress{width:100%;height:8px;accent-color:var(--ok)}
-button,input{font:inherit;color:inherit;background:#28303a;border:1px solid var(--line);border-radius:7px;padding:8px 11px}
-button{cursor:pointer}button:hover{background:#333d49}
-button:focus-visible,input:focus-visible,li:focus-visible{outline:2px solid var(--ally);outline-offset:1px}
+h2{font-size:15px;margin:0 0 6px}p{margin:0}.dim{color:var(--dim);font-size:13px}
+button,input,select{font:inherit;color:inherit;background:#28303a;border:1px solid var(--line);border-radius:7px;padding:7px 11px}
+button,select{cursor:pointer}button:hover{background:#333d49}button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:2px solid var(--ally);outline-offset:1px}
 input[type=text]{width:100%}
-#done{background:var(--ok);border-color:var(--ok);color:#08130d;font-weight:600;width:100%;padding:11px}
-.row{display:flex;gap:8px}.row>*{flex:1}
+#play{min-width:92px;background:var(--ok);border-color:var(--ok);color:#08130d;font-weight:600}
+#time{font-variant-numeric:tabular-nums;min-width:96px}
+.row{display:flex;gap:8px;margin-top:8px}.row>*{flex:1}
 .sideb[aria-pressed=true][data-s="0"]{background:var(--ally);color:#06121f}
 .sideb[aria-pressed=true][data-s="1"]{background:var(--enemy);color:#200505}
 ul{list-style:none;margin:0;padding:0}
 #sugg li{padding:5px 10px;border-radius:6px;cursor:pointer}#sugg li.on,#sugg li:hover{background:#33404f}
-#boxes li{display:flex;align-items:center;gap:8px;padding:4px 8px;border-radius:6px;cursor:pointer}
-#boxes li.on{background:#33404f}#boxes i{width:10px;height:10px;border-radius:3px;flex:none}
-#boxes span{flex:1}
+#quick,#cast{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
+#quick button,#cast button{padding:3px 9px;font-size:13px;border-radius:12px}
+#cast button{border-color:var(--c)}
+label.opt{display:flex;gap:8px;align-items:center;margin-top:8px;font-size:13px}
 kbd{background:#28303a;border:1px solid var(--line);border-radius:4px;padding:0 5px;font-size:12px}
 #msg{min-height:20px;font-size:13px;color:var(--maybe)}
-rect.b{fill:transparent;vector-effect:non-scaling-stroke;stroke-width:2;cursor:pointer}
-rect.b.maybe{stroke-dasharray:6 4}rect.b.ui{stroke-width:1;opacity:.55}rect.b.sel{stroke-width:4;fill:rgba(255,255,255,.08);cursor:move}
-rect.h{fill:#fff;stroke:#000;vector-effect:non-scaling-stroke}
-text{font:600 15px system-ui;paint-order:stroke;stroke:#000;stroke-width:4px;pointer-events:none}
 </style></head><body>
-<div id="stage"><svg id="svg" aria-label="Game frame with labels"><image id="img"/><g id="layer"></g></svg></div>
-<aside>
-  <div><h2 id="title">Loading…</h2><progress id="prog" value="0" max="1"></progress><p class="dim" id="why"></p></div>
-  <div id="edit" hidden>
-    <h2>What is this?</h2>
-    <input type="text" id="name" autocomplete="off" spellcheck="false" aria-label="Troop name" placeholder="Type a name, e.g. musketeer">
-    <ul id="sugg"></ul>
-    <div class="row" style="margin-top:8px"><button class="sideb" data-s="0">Mine</button><button class="sideb" data-s="1">Enemy</button></div>
-    <div class="row" style="margin-top:8px"><button id="accept">Label is right</button><button id="del">Nothing there</button></div>
+<main>
+  <div id="stage"><canvas id="view" aria-label="Match with the model's labels"></canvas></div>
+  <canvas id="seek" role="slider" tabindex="0" aria-label="Position in the match" aria-valuemin="0"></canvas>
+  <div class="bar">
+    <button id="play">Play</button><button id="back">Back 2s</button>
+    <label class="dim">Speed <select id="speed"><option value=".25">¼×</option><option value=".5" selected>½×</option><option value="1">1×</option><option value="2">2×</option></select></label>
+    <span id="time"></span><button id="next">Next unsure</button><button id="undo">Undo</button>
+    <button id="skip" title="Leaves about two seconds around here out of training">Too messy, ignore this bit</button>
   </div>
-  <p class="dim" id="hint">Click a wrong label and type what it really is. Drag on the picture to box a troop that was missed.</p>
+</main>
+<aside>
+  <div><select id="clip" aria-label="Recording" hidden></select><h2 id="title">Loading…</h2><p class="dim" id="stats"></p></div>
+  <div id="edit" hidden>
+    <h2 id="what">What is this?</h2>
+    <button id="same" style="width:100%;margin-bottom:8px"></button>
+    <input type="text" id="name" autocomplete="off" spellcheck="false" aria-label="Troop name" placeholder="Type a name, e.g. musketeer">
+    <ul id="sugg"></ul><div id="quick"></div>
+    <div class="row"><button class="sideb" data-s="0">Mine</button><button class="sideb" data-s="1">Enemy</button></div>
+    <label class="opt" id="hereL"><input type="checkbox" id="here"> Only from this moment on</label>
+    <label class="opt" id="allL"><input type="checkbox" id="all"> <span id="allT"></span></label>
+    <div class="row"><button id="save">Save</button><button id="del">Nothing there</button><button id="cancel">Cancel</button></div>
+  </div>
+  <p class="dim" id="hint">Watch the match. When a label is wrong, click the troop and type what it really is: the fix sticks for as long as it's on screen. If a troop has no label, drag a box around it.</p>
   <p id="msg" role="status"></p>
-  <button id="done">All correct, next frame</button>
-  <div class="row"><button id="prev">Back</button><button id="skip">Skip frame</button><button id="undo">Undo</button></div>
-  <label class="dim"><input type="checkbox" id="ui"> Show HP bars, clocks and text</label>
-  <div><h2>In this frame</h2><ul id="boxes"></ul></div>
-  <p class="dim">Dashed boxes are guesses and are <b>ignored</b> unless you name them or press “Label is right”.<br><br>
-  <kbd>Enter</kbd> save name / next frame &nbsp; <kbd>Tab</kbd> next box<br><kbd>Del</kbd> remove &nbsp; <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo &nbsp; <kbd>Esc</kbd> deselect</p>
+  <div><h2>Labels in this match</h2><p class="dim">Click one to see it. Odd ones out are usually mistakes.</p><div id="cast"></div></div>
+  <p class="dim">Everything you play counts as checked (green on the timeline) and is used for training. Dashed yellow labels are guesses. Answer the ones you can: the rest are greyed out in training.<br><br>
+  <kbd>Space</kbd> play / pause &nbsp; <kbd>←</kbd> <kbd>→</kbd> 2 seconds<br><kbd>,</kbd> <kbd>.</kbd> one frame &nbsp; <kbd>N</kbd> next unsure<br><kbd>Enter</kbd> save and carry on &nbsp; <kbd>Del</kbd> nothing there<br><kbd>Esc</kbd> cancel &nbsp; <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo</p>
 </aside>
 <script>
 "use strict";
-const $=id=>document.getElementById(id), NS="http://www.w3.org/2000/svg";
-const UI=new Set(["bar","bar-level","tower-bar","king-tower-bar","dagger-duchess-tower-bar","skeleton-king-bar","clock","emote","text","elixir","selected","evolution-symbol","ice-spirit-evolution-symbol"]);
-let sum,queue=[],pos=0,ann,boxes=[],sel=-1,hist=[],relabels=[],pick=0,drag=null,busy=false;
-const full=b=>b.side<0?b.cls:b.cls+b.side;
-const colour=b=>b.maybe?"var(--maybe)":b.side==1?"var(--enemy)":b.side==0?"var(--ally)":"#c9a2ff";
-const shown=b=>!UI.has(b.cls)||$("ui").checked;
+const $=id=>document.getElementById(id), css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const COL={ally:css("--ally"),enemy:css("--enemy"),maybe:css("--maybe"),ok:css("--ok"),line:css("--line"),none:"#c9a2ff"};
+const TOWERS=new Set(["queen-tower","king-tower","cannoneer-tower","dagger-duchess-tower"]);
+const view=$("view"),seek=$("seek"),ctx=view.getContext("2d"),sx=seek.getContext("2d");
+let near=null,S=null,k=0,playing=false,acc=0,lastT=0,from=null,sel=null,resume=false,draft=null,drag=null,side=1,pick=0,warned="",busy=false,shown=-1;
+const imgs=new Map();
 const pretty=s=>s=="?"?"what is this?":s.replaceAll("-"," ");
 const say=t=>$("msg").textContent=t||"";
+const colour=t=>t.maybe?COL.maybe:t.side==1?COL.enemy:t.side==0?COL.ally:COL.none;
+const who=s=>s==1?"enemy ":s==0?"my ":"";
+const trusted=(t,j)=>!t.trust||t.trust.some(([a,b])=>j>=a&&j<=b);
+const boxAt=(t,j)=>t.boxes[j-t.start];
+const byId=id=>S.tracks.find(t=>t.id==id);
+const clock=j=>{const s=S.start_s+j/S.fps;return `${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,"0")}`};
+
+/* ---- server ---- */
 async function api(path,body){
   const r=await fetch(path,body?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:{});
   const d=await r.json(); if(!r.ok) throw Error(d.error||r.status); return d;
 }
+// Actions run one after another, so a late answer can't overwrite a newer one.
+let queue=Promise.resolve();
+function send(body){
+  const name=S.name,p=queue.then(()=>api("/api/clip/"+encodeURIComponent(name),body)).then(d=>{if(S.name==name){Object.assign(S,d);if(d.tracks)index();refresh()}return d});
+  queue=p.catch(()=>{}); return p;
+}
 async function start(){
-  sum=await api("/api/summary"); queue=sum.frames;
-  if(!queue.length){$("title").textContent="Nothing to review yet";return}
-  const k=queue.findIndex(f=>f.status=="todo"); await open(k<0?0:k);
-  if(k<0) say("Every frame is reviewed. You can close this page.");
+  const names=await api("/api/clips");
+  $("clip").replaceChildren(...names.map(n=>new Option(n,n))); $("clip").hidden=names.length<2;
+  await load(names[0]);
 }
-async function open(k){
-  pos=k; const f=queue[pos]; ann=await api("/api/frame/"+f.id); boxes=ann.boxes; sel=-1; hist=[]; relabels=[];
-  $("svg").setAttribute("viewBox",`0 0 ${ann.w} ${ann.h}`);
-  $("img").setAttribute("width",ann.w);$("img").setAttribute("height",ann.h);$("img").setAttribute("href","/image/"+f.id);
-  progress(); say(); draw();
+async function load(name){
+  pause(); await queue; S=await api("/api/clip/"+encodeURIComponent(name)); imgs.clear(); shown=-1; close_(); index();
+  k=0; for(const [a,b] of S.watched) if(a<=k) k=Math.min(Math.max(k,b),S.frames-1);
+  if(k==S.frames-1) k=0;
+  seek.setAttribute("aria-valuemax",S.frames-1); refresh();
 }
-function progress(){
-  const n=queue.filter(f=>f.status!="todo").length, f=queue[pos], m=Math.floor(f.t/60), s=String(Math.floor(f.t%60)).padStart(2,"0");
-  $("title").textContent=`${n} of ${queue.length} frames reviewed`; $("prog").value=n/queue.length;
-  $("why").textContent=`${f.id.split("/")[0]} at ${m}:${s}${f.status=="todo"?"":" ("+f.status+")"}. ${f.reasons.length?"Picked because: "+f.reasons.join("; "):""}`;
+
+/* ---- playback ---- */
+function image(j){
+  if(j<0||j>=S.frames) return null;
+  let i=imgs.get(j);
+  if(!i){i=new Image();i.onload=()=>{i.ok=true;if(j==k)draw()};i.onerror=()=>imgs.delete(j);i.src=`/frame/${encodeURIComponent(S.name)}/${j}`;imgs.set(j,i)}
+  return i;
 }
-function el(tag,at,parent){const e=document.createElementNS(NS,tag);for(const k in at)e.setAttribute(k,at[k]);parent.append(e);return e}
+function preload(){
+  for(let j=k;j<k+40;j++)image(j);
+  if(imgs.size>400)for(const j of imgs.keys())if(j<k-120||j>k+120)imgs.delete(j);
+}
+function flush(){if(from!==null&&k>from){const b={op:"watched",from,to:k};from=k;send(b).catch(e=>say("Not saved: "+e.message))}}
+function play(){if(!S||sel||draft)return;if(k>=S.frames-1)k=0;playing=true;from=k;acc=0;lastT=performance.now();$("play").textContent="Pause";say();requestAnimationFrame(tick)}
+function pause(){if(playing){playing=false;flush();from=null}$("play").textContent="Play";draw()}
+function tick(now){
+  if(!playing)return;
+  acc+=Math.min(now-lastT,250)/1000*S.fps*+$("speed").value; lastT=now;
+  let moved=false;
+  while(acc>=1&&k<S.frames-1){const n=image(k+1);if(!n.ok){acc=Math.min(acc,1);break}k++;acc--;moved=true}
+  if(moved){preload();draw();if(k-from>S.fps*4)flush()}
+  if(k>=S.frames-1){pause();say("That's the whole match.")}
+  else requestAnimationFrame(tick);
+}
+function go(j){const p=playing;if(p)pause();k=Math.max(0,Math.min(S.frames-1,Math.round(j)));preload();draw();if(p)play()}
+
+/* ---- drawing ---- */
+let live=[],G=null;
+let buckets=[];
+function index(){buckets=[];for(const t of S.tracks)for(let q=t.start>>6;q<=(t.start+t.boxes.length-1)>>6;q++)(buckets[q]??=[]).push(t)}
+const here=j=>(buckets[j>>6]||[]).filter(t=>j>=t.start&&j<t.start+t.boxes.length);
+function fit(c,x){const d=devicePixelRatio||1,w=Math.round(c.clientWidth*d),h=Math.round(c.clientHeight*d);if(c.width!=w||c.height!=h){c.width=w;c.height=h}x.setTransform(d,0,0,d,0,0);return[c.clientWidth,c.clientHeight]}
+let lastImg=null;
 function draw(){
-  const g=$("layer"); g.replaceChildren();
-  // big boxes first, so small troops standing in front of towers stay clickable
-  const area=b=>(b.xyxy[2]-b.xyxy[0])*(b.xyxy[3]-b.xyxy[1]);
-  const order=boxes.map((b,i)=>i).filter(i=>shown(boxes[i])).sort((a,b)=>(a==sel)-(b==sel)||area(boxes[b])-area(boxes[a]));
-  for(const i of order){
-    const b=boxes[i],[x,y,X,Y]=b.xyxy;
-    el("rect",{x,y,width:X-x,height:Y-y,class:"b"+(b.maybe?" maybe":"")+(UI.has(b.cls)?" ui":"")+(i==sel?" sel":""),stroke:colour(b),"data-i":i},g);
-    if(!UI.has(b.cls)||i==sel) el("text",{x:Math.min(x,ann.w-90),y:y>18?y-4:Y+15,fill:colour(b)},g).textContent=pretty(b.cls)+(b.maybe?" ?":"");
+  if(!S)return;
+  const [W,H]=fit(view,ctx),i=image(k); if(i&&i.ok)lastImg=i;
+  ctx.clearRect(0,0,W,H);
+  if(lastImg){
+    const z=Math.min(W/lastImg.width,H/lastImg.height),w=lastImg.width*z,h=lastImg.height*z;G={x:(W-w)/2,y:(H-h)/2,w,h};
+    ctx.drawImage(lastImg,G.x,G.y,w,h);
+    live=here(k); ctx.font="600 13px system-ui"; ctx.lineJoin="round";
+    for(const t of live)if(!sel||t.id!=sel.id)mark(boxAt(t,k),t,false);
+    if(sel&&sel.id&&boxAt(sel,k))mark(boxAt(sel,k),sel,true);
+    if(draft)mark(draft,{cls:"?",side,maybe:false},true);
+    if(S.skip.some(([a,b])=>k>=a&&k<=b)){ctx.fillStyle="rgba(20,23,28,.75)";ctx.fillRect(G.x,G.y,w,26);ctx.fillStyle="#fff";ctx.fillText("Ignored: this bit won't be trained on",G.x+10,G.y+18)}
   }
-  if(sel>=0){const [x,y,X,Y]=boxes[sel].xyxy;[[x,y],[X,y],[x,Y],[X,Y]].forEach(([cx,cy],c)=>el("rect",{x:cx-5,y:cy-5,width:10,height:10,class:"h","data-c":c,style:`cursor:${c==0||c==3?"nwse":"nesw"}-resize`},g))}
-  $("edit").hidden=sel<0;
-  document.querySelectorAll(".sideb").forEach(b=>b.setAttribute("aria-pressed",sel>=0&&boxes[sel].side==b.dataset.s));
-  $("boxes").replaceChildren(...boxes.map((b,i)=>{
-    const li=document.createElement("li"),c=document.createElement("i"),t=document.createElement("span"),p=document.createElement("span");
-    c.style.background=colour(b);t.textContent=pretty(b.cls);p.textContent=b.maybe?"guess":b.by=="human"?"you":Math.round(b.conf*100)+"%";p.className="dim";p.style.flex="none";
-    li.append(c,t,p);li.className=i==sel?"on":"";li.onclick=()=>select(i);li.hidden=!shown(b);if(li.hidden)li.style.display="none";return li}));
-  $("undo").disabled=!hist.length;
-  $("done").textContent=hist.length?"Save fixes, next frame":"All correct, next frame";
+  $("time").textContent=`${clock(k)} / ${clock(S.frames-1)}`;
+  seek.setAttribute("aria-valuenow",k);seek.setAttribute("aria-valuetext",clock(k)); drawSeek();
 }
-function select(i){sel=i;pick=0;say();draw();if(i>=0){$("name").value=boxes[i].cls=="?"?"":boxes[i].cls;suggest(true);$("name").focus();$("name").select()}}
-function remember(){hist.push(JSON.stringify([boxes,relabels]))}
-function undo(){if(!hist.length)return;[boxes,relabels]=JSON.parse(hist.pop());sel=-1;say();draw()}
-function clean(s){s=s.trim().toLowerCase().replace(/\./g,"").replace(/[\s_]+/g,"-");return sum.aliases[s]||s}
+function mark(b,t,on){
+  const x=G.x+b[0]*G.w,y=G.y+b[1]*G.h,w=(b[2]-b[0])*G.w,h=(b[3]-b[1])*G.h,tower=TOWERS.has(t.cls);
+  ctx.strokeStyle=colour(t);ctx.lineWidth=on?4:tower?1:2;ctx.globalAlpha=tower&&!on?.5:1;const loose=t.id&&!trusted(t,k);ctx.setLineDash(t.maybe||loose?[6,4]:[]);
+  ctx.strokeRect(x,y,w,h);ctx.setLineDash([]);
+  if(!tower||on){const s=pretty(t.cls)+((t.maybe&&t.cls!="?")||loose?" ?":""),tx=Math.max(G.x+2,Math.min(x,G.x+G.w-ctx.measureText(s).width-4)),ty=y-G.y>16?y-5:y+h+14;
+    ctx.lineWidth=4;ctx.strokeStyle="#000";ctx.strokeText(s,tx,ty);ctx.fillStyle=colour(t);ctx.fillText(s,tx,ty)}
+  ctx.globalAlpha=1;
+}
+const unsure=()=>S.tracks.filter(t=>t.why&&!TOWERS.has(t.cls));
+function drawSeek(){
+  const [W,H]=fit(seek,sx),x=j=>j/(S.frames-1)*W;
+  sx.fillStyle=COL.line;sx.fillRect(0,0,W,H);
+  const band=(l,c)=>{sx.fillStyle=c;for(const [a,b] of l)sx.fillRect(x(a),0,Math.max(1,x(b)-x(a)),H)};
+  band(S.watched,"#23704c");if(from!==null)band([[from,k]],"#23704c");band(S.skip,"#0c0e11");
+  sx.fillStyle=COL.maybe;for(const t of unsure())sx.fillRect(x(t.start),H-9,2,9);
+  sx.fillStyle="#fff";sx.fillRect(x(k)-1.5,0,3,H);
+}
+function refresh(){
+  const w=S.watched.reduce((n,[a,b])=>n+b-a+1,0),u=unsure().length;
+  $("title").textContent=`${Math.min(100,Math.round(100*w/S.frames))}% watched`;
+  $("stats").textContent=`${S.ready} training frames ready. ${u} unsure label${u==1?"":"s"} left (yellow ticks).`;
+  $("undo").disabled=!S.edits;$("next").disabled=!u;
+  const g=new Map();for(const t of S.tracks)if(!TOWERS.has(t.cls)&&!t.maybe){const q=t.side+"/"+t.cls;g.set(q,[...(g.get(q)||[]),t])}
+  $("cast").replaceChildren(...[...g.values()].sort((a,b)=>b[0].side-a[0].side||b.length-a.length).map(l=>{
+    const b=document.createElement("button");b.textContent=`${pretty(l[0].cls)} ${l.length}`;b.style.setProperty("--c",colour(l[0]));b.title=who(l[0].side)+pretty(l[0].cls);
+    b.onclick=()=>{if(sel||draft)close_();pause();const n=l.find(t=>mid(t)>k)||l[0];go(mid(n));open_(n,false)};return b}));
+  draw();
+}
+const mid=t=>t.start+(t.boxes.length>>1);
+
+/* ---- fixing a label ---- */
+function open_(t,cont){
+  sel=t;resume=cont;draft=null;near=null;$("same").hidden=true;side=t.side;form();
+  const same=S.tracks.filter(o=>o.id!=t.id&&o.cls==t.cls&&o.side==t.side&&o.by!="human");
+  $("what").textContent=t.cls=="?"?"What is this?":`${who(t.side)}${pretty(t.cls)}: what is it really?`.replace(/^./,c=>c.toUpperCase());
+  $("hereL").hidden=t.start>=k; $("allL").hidden=!same.length||t.cls=="?";
+  $("allT").textContent=`Also the other ${same.length} “${who(t.side)}${pretty(t.cls)}” in this match`;
+  $("name").value=t.cls=="?"?"":t.cls;$("save").textContent=!trusted(t,k)||t.why?"It's right":"Save";$("del").hidden=false;suggest(true);
+  if(!trusted(t,k))say("This box followed the troop by itself. If it's in the right place press Enter, otherwise draw a new box.");
+  else if(t.why)say(t.why[0].toUpperCase()+t.why.slice(1)+".");
+  $("name").focus();$("name").select();draw();
+}
+function form(){pick=0;warned="";say();$("edit").hidden=false;$("hint").hidden=true;$("here").checked=$("all").checked=false;sides()}
+function openDraft(){
+  sel=null;side=(draft[1]+draft[3])/2<.5?1:0;form();$("what").textContent="What did the model miss?";$("hereL").hidden=$("allL").hidden=true;
+  // Drawing again near a troop you drew before usually means its box drifted off.
+  const gap=t=>Math.max(t.start-k,k-t.start-t.boxes.length+1,0),off=t=>{const b=t.boxes[Math.max(0,Math.min(t.boxes.length-1,k-t.start))];return Math.hypot(b[0]+b[2]-draft[0]-draft[2],b[1]+b[3]-draft[1]-draft[3])};
+  near=S.tracks.filter(t=>t.trust&&gap(t)<S.fps*2.5&&off(t)<.7&&!(gap(t)==0&&t.keys[k])).sort((a,b)=>off(a)-off(b))[0]||null;
+  $("same").hidden=!near;if(near)$("same").textContent=`Same ${pretty(near.cls)}, it's here now (Enter)`;
+  $("name").value="";$("save").textContent="Save";$("del").hidden=true;suggest(true);$("name").focus();draw();
+}
+function close_(){sel=draft=null;$("edit").hidden=true;$("hint").hidden=false;$("name").blur()}
+function done(){const r=resume;close_();resume=false;draw();if(r)play()}
+function sides(){document.querySelectorAll(".sideb").forEach(b=>b.setAttribute("aria-pressed",side==b.dataset.s));quick()}
+// The troops this player has already shown: after a few fixes that's their whole deck, one click each.
+function quick(){
+  const n=new Map();for(const t of S.tracks)if(t.side==side&&!t.maybe&&!TOWERS.has(t.cls))n.set(t.cls,(n.get(t.cls)||0)+(t.by=="human"?100:1));
+  $("quick").replaceChildren(...[...n].sort((a,b)=>b[1]-a[1]).slice(0,10).map(([c])=>{const b=document.createElement("button");b.textContent=pretty(c);b.onclick=()=>commit(c);return b}));
+}
+function clean(s){s=s.trim().toLowerCase().replace(/\./g,"").replace(/[\s_]+/g,"-");return S.aliases[s]||s}
 function options(q){
-  if(!q)return[]; const starts=[],has=[];
-  for(const c of sum.classes){if(c.startsWith(q))starts.push(c);else if(c.includes(q))has.push(c)}
-  const a=Object.keys(sum.aliases).filter(k=>k.startsWith(q)).map(k=>sum.aliases[k]);
-  return [...new Set([...(sum.classes.includes(q)?[q]:[]),...starts,...a,...has])].slice(0,6);
+  if(!q)return[];const a=[],b=[];for(const c of S.classes){if(c.startsWith(q))a.push(c);else if(c.includes(q))b.push(c)}
+  return[...new Set([...(S.classes.includes(q)?[q]:[]),...a,...Object.keys(S.aliases).filter(x=>x.startsWith(q)).map(x=>S.aliases[x]),...b])].slice(0,6);
 }
 function suggest(untouched){
-  const q=clean($("name").value),o=untouched?[]:options(q); pick=Math.min(pick,Math.max(0,o.length-1));
-  $("sugg").replaceChildren(...o.map((c,i)=>{const li=document.createElement("li");li.textContent=pretty(c);li.className=i==pick?"on":"";li.onmousedown=e=>{e.preventDefault();name(c)};return li}));
-  return o;
+  const o=untouched?[]:options(clean($("name").value));pick=Math.min(pick,Math.max(0,o.length-1));
+  $("sugg").replaceChildren(...o.map((c,i)=>{const l=document.createElement("li");l.textContent=pretty(c);l.className=i==pick?"on":"";l.onmousedown=e=>{e.preventDefault();commit(c)};return l}));
+  $("quick").hidden=!untouched;return o;
 }
-let warned="";
-function name(c){
-  if(sel<0)return; const b=boxes[sel];
-  if(!/^[a-z][a-z0-9-]{0,39}$/.test(c)){say("Use letters, numbers and dashes for the name.");return}
-  if(!sum.classes.includes(c)&&warned!=c){warned=c;say(`“${pretty(c)}” is new to the model. Press Enter again to add it.`);return}
-  if(!sum.classes.includes(c))sum.classes.push(c);
-  change({cls:c});select(-1);$("name").blur();
-}
-function change(p){
-  const b=boxes[sel],was=full(b);remember();Object.assign(b,p,{maybe:false,by:"human"});
-  if(full(b)!=was&&b.track>=0){const r=relabels.find(r=>r.track==b.track&&r.to==was);const v={track:b.track,from:r?r.from:was,to:full(b),cls:b.cls,side:b.side};relabels=relabels.filter(q=>q!=r);if(v.from!=v.to)relabels.push(v)}
-}
-function remove(){if(sel<0)return;remember();boxes.splice(sel,1);select(-1)}
-function accept(){if(sel<0)return;if(boxes[sel].cls=="?"){say("Type what it is first.");return}change({});select(-1);$("name").blur()}
-async function finish(status){
+function typed(){const o=$("sugg").children.length?options(clean($("name").value)):[];return o[pick]||clean($("name").value)}
+async function commit(c){
   if(busy)return;
-  const open_=boxes.findIndex(b=>b.cls=="?"&&!b.maybe);
-  if(status=="done"&&open_>=0){select(open_);say("This box still needs a name.");return}
-  busy=true;
-  try{
-    const r=await api("/api/frame/"+queue[pos].id,{status,boxes,relabels}); queue[pos].status=status;
-    let k=queue.findIndex((f,i)=>i>pos&&f.status=="todo"); if(k<0)k=queue.findIndex(f=>f.status=="todo");
-    if(k<0){progress();hist=[];draw();say("Every frame is reviewed. You can close this page.")}
-    else{await open(k);if(r.propagated)say(`Also fixed the same troop in ${r.propagated} upcoming frame${r.propagated>1?"s":""}.`)}
-  }catch(e){say("Not saved: "+e.message)}finally{busy=false}
+  if(!c&&near){moved();return}
+  if(!c){say("Type what it is first.");return}
+  if(!/^[a-z][a-z0-9-]{0,39}$/.test(c)){say("Use letters, numbers and dashes for the name.");return}
+  if(!S.classes.includes(c)&&warned!=c){warned=c;say(`“${pretty(c)}” is new to the model. Press Enter again to add it.`);return}
+  if(draft){await act({op:"add",at:k,box:draft,cls:c,side},()=>`Following the ${pretty(c)}. When the box drifts off, draw a new one there and press Enter. When the troop is gone, click the box, tick “Only from this moment on” and press “Nothing there”.`);return}
+  const same=c==sel.cls&&side==sel.side;
+  if(same&&!trusted(sel,k)){await act({op:"move",id:sel.id,at:k,box:boxAt(sel,k)},()=>"");return}
+  if(same&&sel.by=="human"){done();return}
+  await act({op:"name",cls:c,side,...target()},()=>same?"":`Now ${who(side)}${pretty(c)}.`);
 }
-const pt=e=>{const p=new DOMPoint(e.clientX,e.clientY).matrixTransform($("svg").getScreenCTM().inverse());return[Math.max(0,Math.min(ann.w,p.x)),Math.max(0,Math.min(ann.h,p.y))]};
-$("svg").onpointerdown=e=>{
-  if(!ann||e.button)return; e.preventDefault(); const d=e.target.dataset,at=pt(e); $("svg").setPointerCapture(e.pointerId);
-  if(d.c!==undefined)drag={kind:"size",c:+d.c,o:[...boxes[sel].xyxy],at};
-  else if(d.i!==undefined&&+d.i==sel)drag={kind:"move",o:[...boxes[sel].xyxy],at};
-  else drag={kind:"new",at,hit:d.i===undefined?-1:+d.i};
+const moved=()=>act({op:"move",id:near.id,at:k,box:draft},()=>`Got it, the ${pretty(near.cls)} is joined up.`);
+function target(){
+  const ids=[sel.id];if($("all").checked&&!$("allL").hidden)for(const t of S.tracks)if(t.id!=sel.id&&t.cls==sel.cls&&t.side==sel.side&&t.by!="human")ids.push(t.id);
+  // "from now on" is about this troop at this moment, so it doesn't mix with "all the others"
+  return{ids,...($("here").checked&&!$("hereL").hidden&&ids.length==1?{at:k}:{})};
+}
+function remove(){if(sel)return act({op:"remove",...target()},()=>"Label removed.");if(draft)done()}
+async function act(body,msg){
+  busy=true;try{await send(body);done();say(msg())}catch(e){say("Not saved: "+e.message)}finally{busy=false}
+}
+async function undo(){if(busy||!S.edits)return;close_();busy=true;try{await send({op:"undo"});say("Undone.")}catch(e){say(e.message)}finally{busy=false}}
+function nextUnsure(){const l=unsure().sort((a,b)=>a.start-b.start);if(!l.length)return;if(playing)pause();close_();const t=l.find(t=>mid(t)>k)||l[0];go(mid(t));open_(t,false)}
+function skip(){
+  const p=playing;if(p)pause();const r=Math.round(S.fps);
+  if(S.skip.some(([a,b])=>k>=a&&k<=b))send({op:"unskip",at:k}).then(()=>say("Using this bit again."),e=>say(e.message));
+  else send({op:"skip",from:Math.max(0,k-r),to:Math.min(S.frames-1,k+r)}).then(()=>say("This bit won't be trained on. Press the button again here to take that back."),e=>say(e.message));
+  if(p)play();
+}
+
+/* ---- mouse and keys ---- */
+const at=e=>{const r=view.getBoundingClientRect(),c=v=>Math.max(0,Math.min(1,v));return[c((e.clientX-r.left-G.x)/G.w),c((e.clientY-r.top-G.y)/G.h)]};
+function hit([x,y]){ // smallest box under the pointer, with a little slack because troops move
+  const m=.012,area=t=>{const b=boxAt(t,k);return(b[2]-b[0])*(b[3]-b[1])+(TOWERS.has(t.cls)?1:0)};
+  const l=live.filter(t=>{const b=boxAt(t,k);return b&&x>=b[0]-m&&x<=b[2]+m&&y>=b[1]-m&&y<=b[3]+m}).sort((a,b)=>area(a)-area(b));
+  return l[(l.findIndex(t=>sel&&t.id==sel.id)+1)%l.length]||null; // click again for the one underneath
+}
+view.onpointerdown=e=>{
+  if(!S||!G||e.button||busy)return;e.preventDefault();view.setPointerCapture(e.pointerId);
+  const p=at(e),was=playing||((sel||draft)&&resume);if(playing)pause();
+  drag={p,was,hit:hit(p),px:[e.clientX,e.clientY]};
 };
-$("svg").onpointermove=e=>{
-  if(!drag)return; const [x,y]=pt(e),dx=x-drag.at[0],dy=y-drag.at[1]; if(!drag.on&&Math.hypot(dx,dy)<5)return;
-  if(!drag.on){drag.on=true;remember();if(drag.kind=="new"){boxes.push({cls:"?",side:drag.at[1]<ann.h/2?1:0,xyxy:[...drag.at,...drag.at],conf:1,track:-1,maybe:false,by:"human"});sel=boxes.length-1}}
-  const b=boxes[sel];
-  if(drag.kind=="new")b.xyxy=[Math.min(x,drag.at[0]),Math.min(y,drag.at[1]),Math.max(x,drag.at[0]),Math.max(y,drag.at[1])];
-  else if(drag.kind=="move"){const o=drag.o;b.xyxy=[o[0]+dx,o[1]+dy,o[2]+dx,o[3]+dy]}
-  else{const o=[...drag.o];o[drag.c%2?2:0]+=dx;o[drag.c>1?3:1]+=dy;b.xyxy=[Math.min(o[0],o[2]),Math.min(o[1],o[3]),Math.max(o[0],o[2]),Math.max(o[1],o[3])]}
-  draw();
+view.onpointermove=e=>{
+  if(!drag)return;if(!drag.on&&Math.hypot(e.clientX-drag.px[0],e.clientY-drag.px[1])<8)return;
+  drag.on=true;close_();const [x,y]=at(e),[a,b]=drag.p;draft=[Math.min(a,x),Math.min(b,y),Math.max(a,x),Math.max(b,y)];draw();
 };
-$("svg").onpointerup=e=>{
-  if(!drag)return; const d=drag; drag=null;
-  if(!d.on){ // a click; on the selected box it picks the next box underneath
-    if(d.kind=="new")select(d.hit);
-    else if(d.kind=="move"){const u=document.elementsFromPoint(e.clientX,e.clientY).map(n=>n.dataset&&n.dataset.i).filter(i=>i!==undefined&&+i!=sel);if(u.length)select(+u[0]);else $("name").focus()}
-    return}
-  const [x,y,X,Y]=boxes[sel].xyxy; if(X-x<6||Y-y<6){undo();return}
-  if(d.kind!="new")boxes[sel].by="human"; select(sel);
+view.onpointerup=()=>{
+  if(!drag)return;const d=drag;drag=null;resume=d.was;
+  if(d.on){if(draft[2]-draft[0]<.015||draft[3]-draft[1]<.01){done();return}openDraft()}
+  else if(d.hit)open_(d.hit,d.was);
+  else if(sel||draft)done();
+  else if(d.was){resume=false;say("Paused. Click a troop to fix it, or drag a box around one with no label.")}
+  else play();
 };
-$("svg").onpointercancel=()=>{if(drag&&drag.on)undo();drag=null};
-$("name").oninput=()=>{pick=0;warned="";suggest()};
+view.onpointercancel=()=>{drag=null;done()};
+let seeking=null;
+const seekTo=e=>{const r=seek.getBoundingClientRect();go((e.clientX-r.left)/r.width*(S.frames-1))};
+seek.onpointerdown=e=>{if(!S)return;if(sel||draft)close_();seeking=playing;pause();seek.setPointerCapture(e.pointerId);seekTo(e)};
+seek.onpointermove=e=>{if(seeking!==null)seekTo(e)};
+seek.onpointerup=seek.onpointercancel=()=>{if(seeking)play();seeking=null};
+$("name").oninput=()=>{pick=0;warned="";$("save").textContent="Save";suggest()};
 $("name").onkeydown=e=>{
-  const o=[...$("sugg").children];
-  if(e.key=="ArrowDown"||e.key=="ArrowUp"){e.preventDefault();pick=(pick+(e.key=="ArrowDown"?1:-1)+o.length)%(o.length||1);suggest()}
-  else if(e.key=="Enter"){e.preventDefault();e.stopPropagation();const q=clean($("name").value),opt=o.length?options(q)[pick]:null;
-    if(!q){say("Type what it is first.");return}
-    // An exact new name wins once it has been confirmed; otherwise take the highlighted suggestion.
-    name(opt||q)}
-  else if(e.key=="Delete"&&$("name").selectionStart==0&&$("name").selectionEnd==$("name").value.length){e.preventDefault();e.stopPropagation();remove()}
+  const n=$("sugg").children.length;
+  if((e.key=="ArrowDown"||e.key=="ArrowUp")&&n){e.preventDefault();pick=(pick+(e.key=="ArrowDown"?1:-1)+n)%n;suggest()}
+  else if(e.key=="Enter"){e.preventDefault();commit(typed())}
+  else if(e.key=="Delete"&&$("name").selectionStart==0&&$("name").selectionEnd==$("name").value.length){e.preventDefault();remove()}
 };
 document.onkeydown=e=>{
-  const typing=e.target==$("name");
-  if(e.key=="Escape"){select(-1);$("name").blur()}
-  else if(e.key=="Tab"&&(typing||e.target==document.body)){const v=boxes.map((b,i)=>i).filter(i=>shown(boxes[i]));if(v.length){e.preventDefault();const k=v.indexOf(sel);select(v[(k+(e.shiftKey?-1:1)+v.length)%v.length])}}
-  else if((e.ctrlKey||e.metaKey)&&e.key=="z"&&!typing){e.preventDefault();undo()}
-  else if(typing)return;
-  else if(e.key=="Delete"||e.key=="Backspace")remove();
-  else if(e.key=="Enter"&&e.target==document.body)finish("done");
+  if(!S)return;const field=e.target==$("name"),ctl=/^(BUTTON|SELECT|INPUT)$/.test(e.target.tagName);
+  if(e.key=="Escape"){done();return}
+  if(field)return;
+  if((e.ctrlKey||e.metaKey)&&e.key=="z"){e.preventDefault();undo();return}
+  if(e.ctrlKey||e.metaKey||e.altKey)return;
+  if(e.key==" "&&!ctl){e.preventDefault();playing?pause():play()}
+  else if(e.key=="Delete"&&sel)remove();
+  else if(sel||draft||e.target.tagName=="SELECT")return;
+  else if(e.key=="ArrowLeft"||e.key=="ArrowRight"){e.preventDefault();go(k+(e.key=="ArrowLeft"?-2:2)*S.fps)}
+  else if(e.key==","||e.key=="."){pause();go(k+(e.key==","?-1:1))}
+  else if(e.key=="n"){e.preventDefault();nextUnsure()}
 };
-document.querySelectorAll(".sideb").forEach(b=>b.onclick=()=>{if(boxes[sel].cls=="?"){remember();boxes[sel].side=+b.dataset.s;draw()}else{change({side:+b.dataset.s});draw()}$("name").focus()});
-$("accept").onclick=accept;$("del").onclick=remove;$("undo").onclick=undo;$("ui").onchange=()=>{sel=-1;draw()};
-$("done").onclick=()=>finish("done");$("skip").onclick=()=>finish("skipped");
-$("prev").onclick=()=>{if(pos>0)open(pos-1).catch(e=>say(e.message))};
+// A focused button would otherwise swallow Space.
+document.querySelectorAll(".bar button").forEach(b=>b.addEventListener("click",()=>b.blur()));
+document.querySelectorAll(".sideb").forEach(b=>b.onclick=()=>{side=+b.dataset.s;sides();$("name").focus();draw()});
+$("play").onclick=()=>{if(playing)pause();else{if(sel||draft)close_();play()}};
+$("back").onclick=()=>{if(sel||draft)close_();go(k-2*S.fps)};
+$("same").onclick=moved;$("save").onclick=()=>commit(typed());$("del").onclick=remove;$("cancel").onclick=done;$("undo").onclick=undo;$("next").onclick=nextUnsure;$("skip").onclick=skip;
+$("speed").onchange=()=>$("speed").blur();
+$("clip").onchange=()=>{$("clip").blur();load($("clip").value).catch(e=>say(e.message))};
+new ResizeObserver(draw).observe($("stage"));
+document.addEventListener("visibilitychange",()=>{if(document.hidden)pause()});
+addEventListener("pagehide",()=>{if(from!==null&&k>from)navigator.sendBeacon("/api/clip/"+encodeURIComponent(S.name),new Blob([JSON.stringify({op:"watched",from,to:k})],{type:"application/json"}))});
 start().catch(e=>say("Couldn't load: "+e.message));
 </script></body></html>

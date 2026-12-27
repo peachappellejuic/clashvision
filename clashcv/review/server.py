@@ -1,4 +1,4 @@
-"""Local web page for reviewing labels. Standard library only; listens on this computer only."""
+"""Local web page for reviewing recordings. Standard library only; listens on this computer only."""
 from __future__ import annotations
 
 import json
@@ -6,13 +6,22 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from .clip import Clip, clips
 from .store import ReviewStore
 
 PAGE = Path(__file__).with_name("page.html")
 
 
 def make_server(store: ReviewStore, port: int = 8765) -> ThreadingHTTPServer:
+    open_clips = {name: Clip(store, name) for name in clips(store)}
+
+    def state(name: str) -> dict:
+        s = open_clips[name].state()
+        return s | store.vocabulary({t["cls"] for t in s["tracks"] if t["by"] == "human"})
+
     class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"  # keeps the connection open: playback fetches 20 frames a second
+
         def log_message(self, *a):
             pass
 
@@ -42,26 +51,32 @@ def make_server(store: ReviewStore, port: int = 8765) -> ThreadingHTTPServer:
             try:
                 if path == "/":
                     self._send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
-                elif path == "/api/summary":
-                    self._json(store.summary())
-                elif path.startswith("/api/frame/"):
-                    self._json(store.load(path[len("/api/frame/"):]))
-                elif path.startswith("/image/"):
-                    self._send(200, store.image_path(path[len("/image/"):]).read_bytes(), "image/jpeg")
+                elif path == "/api/clips":
+                    self._json(sorted(open_clips))
+                elif path.startswith("/api/clip/"):
+                    self._json(state(path[len("/api/clip/"):]))
+                elif path.startswith("/frame/"):
+                    name, k = path[len("/frame/"):].split("/")
+                    self._send(200, open_clips[name].frame_path(int(k)).read_bytes(), "image/jpeg")
                 else:
                     self._json({"error": "not found"}, 404)
-            except (KeyError, FileNotFoundError):
+            except (KeyError, ValueError, FileNotFoundError):
                 self._json({"error": "not found"}, 404)
 
         def do_POST(self):
             if not self._local():
                 return
-            if self.headers.get("Content-Type") != "application/json" or not self.path.startswith("/api/frame/"):
+            body = self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 1_000_000))
+            clip = open_clips.get(self.path.removeprefix("/api/clip/"))
+            if self.headers.get("Content-Type") != "application/json" or clip is None:
                 return self._json({"error": "bad request"}, 400)
             try:
-                d = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 4_000_000)))
-                n = store.save(self.path[len("/api/frame/"):], d["status"], d["boxes"], d.get("relabels", []))
-                self._json({"ok": True, "propagated": n})
+                e = json.loads(body)
+                clip.edit(e)
+                s = state(clip.name)
+                if e["op"] in ("watched", "skip", "unskip"):
+                    del s["tracks"]  # unchanged and large
+                self._json(s)
             except (KeyError, TypeError, ValueError) as e:
                 self._json({"error": str(e)}, 400)
 
@@ -71,7 +86,7 @@ def make_server(store: ReviewStore, port: int = 8765) -> ThreadingHTTPServer:
 def serve(store: ReviewStore, port: int = 8765, open_browser: bool = True) -> None:
     srv = make_server(store, port)
     url = f"http://127.0.0.1:{srv.server_address[1]}/"
-    print(f"review page: {url}\nevery frame is saved as you go - press Ctrl+C here when you're finished")
+    print(f"review page: {url}\nevery fix is saved as you go - press Ctrl+C here when you're finished")
     if open_browser:
         webbrowser.open(url)
     try:
