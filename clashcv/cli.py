@@ -95,7 +95,9 @@ def cmd_prepare_katacr(a):
 def cmd_train_det(a):
     from ultralytics import YOLO
 
-    model = YOLO(a.model)
+    from .detection.grow import for_dataset
+
+    model = YOLO(for_dataset(a.model, a.data))
     model.train(data=a.data, epochs=a.epochs, imgsz=a.imgsz, batch=a.batch, device=a.device,
                 project=a.project, name=a.name, plots=False,
                 # Clash sprites have a meaningful orientation & colour (team!) - keep aug mild.

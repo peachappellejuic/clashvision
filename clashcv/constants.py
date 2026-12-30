@@ -94,11 +94,12 @@ SIDE_ALLY, SIDE_ENEMY, SIDE_UNKNOWN = 0, 1, -1
 
 
 def units_for_card(card: str) -> list[str]:
-    """Unit classes a card puts on the arena, evolution cards included."""
+    """Unit classes a card puts on the arena, evolutions and heroes included."""
     base = card.removesuffix("-evolution")
     units = [*CARD_TO_UNITS.get(card, []), *CARD_TO_UNITS.get(base, [base])]
     if card != base:
         units += [f"{u}-evolution" for u in CARD_TO_UNITS.get(base, [base])]
+    units += [f"{u}-hero" for u in CARD_TO_UNITS.get(base, [base])]  # looks different, same card
     return list(dict.fromkeys(units))
 
 

@@ -172,7 +172,7 @@ def test_spell_target_comes_from_the_cost_popup():
 def test_units_for_card_uses_detector_names():
     assert "royal-hog" in units_for_card("royal-hogs")
     assert units_for_card("skeletons-evolution")[:2] == ["skeleton-evolution", "skeleton"]
-    assert units_for_card("knight-evolution") == ["knight", "knight-evolution"]
+    assert units_for_card("knight-evolution") == ["knight", "knight-evolution", "knight-hero"]
 
 
 def test_brief_hp_misread_is_ignored():
