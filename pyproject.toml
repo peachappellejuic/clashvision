@@ -16,6 +16,9 @@ clashcv = "clashcv.cli:main"
 [tool.setuptools.packages.find]
 include = ["clashcv*"]
 
+[tool.setuptools.package-data]
+clashcv = ["review/*.html"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = [".", "tests"]

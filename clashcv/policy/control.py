@@ -12,10 +12,13 @@ class AdbController:
     def __init__(self, cfg: ScreenConfig, screen_w: int, screen_h: int, serial: str | None = None,
                  dry_run: bool = False):
         self.cfg, self.w, self.h = cfg, screen_w, screen_h
-        self.grid = Grid(cfg, screen_w, screen_h)
         self.base = ["adb"] + (["-s", serial] if serial else [])
         self.dry_run = dry_run
         self.log: list[tuple[int, int]] = []
+
+    @property
+    def grid(self) -> Grid:  # not cached: auto-calibration may still move the grid
+        return Grid(self.cfg, self.w, self.h)
 
     def tap(self, x: int, y: int) -> None:
         self.log.append((x, y))

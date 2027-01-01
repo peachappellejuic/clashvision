@@ -3,6 +3,8 @@ __pycache__/
 *.pt
 runs/
 data/
+review/
+!clashcv/review/
 weights/
 assets/segments/*/
 assets/backgrounds/*

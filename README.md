@@ -35,7 +35,7 @@ YOLOv8**, so it's easier to install and runs on CPU or GPU.
 ```bash
 python -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt
-pytest            # 20 tests, all procedural (no game assets needed)
+pytest            # all procedural (no game assets needed)
 ```
 
 ## Pretrained models (quickest start)
@@ -48,7 +48,7 @@ python -m clashcv annotate match.mp4 labelled.mp4 --weights weights/best.pt --ca
 If the release is unavailable, copy `best.pt` and `cards.pt` from the training
 machine into one folder. From this checkout run
 `python -m clashcv download-weights --from-dir "PATH_TO_FOLDER"`.
-This checks both files against the pinned v0.1.0 SHA-256 hashes before installing
+This checks both files against the pinned v0.2.0 SHA-256 hashes before installing
 either into `weights/`. It skips the optional OpenVINO archive. A mismatch
 may indicate a different checkpoint. Ask the trainer to confirm the version.
 `--force` allows replacing existing files and always checks the incoming hashes.
@@ -61,14 +61,26 @@ repo is enough. Or download the two files from the Releases page and put them in
 
 | file | model | trained on | classes |
 |---|---|---|---|
-| `best.pt` | YOLOv8 arena detector | [KataCR dataset](https://github.com/wty-yy/Clash-Royale-Detection-Dataset) (~7k real frames) + synthetic, 100 epochs | 212 (≈106 units/towers/bars × ally/enemy). Val mAP50 0.973, mAP50-95 0.873 |
-| `best_int8_openvino_model/` | same detector, OpenVINO INT8, 640×416 input | calibrated on `data/cr` | 212. Val mAP50 0.936 vs 0.943 for `best.pt`, ~3.5× faster on CPU |
+| `best.pt` | YOLOv8s arena detector | [KataCR dataset](https://github.com/wty-yy/Clash-Royale-Detection-Dataset) + frames from newer matches + synthetic, ~59k images | 398 (units, evolutions, heroes, towers and bars × ally/enemy) |
+| `best_int8_openvino_model/` | same detector, OpenVINO INT8, 640×416 input | calibrated on training frames | 398. About 15 ms a frame vs 98 ms for `best.pt` on a laptop CPU |
 | `cards.pt` | ResNet18 hand-card classifier | synthetic crops from card art + real crops of 11 cards | 178 (all 177 cards incl. evolutions + `empty`) |
 
-Limits: the detector only knows units in KataCR's dataset, so troops released
-since then aren't detected. Most cards in the classifier were learned from
-card art only, so check them on your own footage. The defaults assume a
-1080×2400 screen; run `calibrate` (step 2 below) if yours is different. To
+How the detector compares with v0.1.0 (mAP50, on samples of the test frames):
+
+| test | v0.1.0 | v0.2.0 |
+|---|---|---|
+| 7 newer matches kept out of training | 0.50 | 0.82 |
+| KataCR's own held-out frames | 0.94 | 0.84 |
+
+Limits: on 159 troops labelled by hand in those newer matches, it named 109
+(69%) correctly, missed 34 and got the rest wrong. It often misses Golden
+Knight, Royal Ghost, Monk, Barbarians and Princess, and can call skeletons
+goblins. Some rare evolutions had few examples or none for one side, and
+Vines, Zap and several new evolutions couldn't be tested. Most labels for the
+newer matches were made by a model and partly checked by hand, so treat the
+scores as a guide. If you only need the older troops, v0.1.0 is still on the
+Releases page. Most cards in the card classifier were learned from card art
+only, so check them on your own footage. To
 train your own models, follow the Workflow section.
 
 ## Speed (live play)
@@ -139,7 +151,12 @@ sudo modprobe v4l2loopback
 scrcpy --v4l2-sink=/dev/video2 --no-video-playback --max-fps 30
 ```
 
-**2. Calibrate screen regions.** Defaults are tuned for 1080×2400. Take one
+**2. Screen regions (usually automatic).** `run` and `annotate` find the layout
+themselves: the elixir bar locates the hand and next card, and the princess
+towers locate the tile grid, tower HP bars and arena crop. This takes a few
+frames once the match is on screen and prints `screen layout calibrated`. Only
+the timer box still comes from a preset. Passing `--config` or
+`--no-auto-calibrate` turns it off. To set regions by hand, take one
 screenshot and check the overlay:
 ```bash
 python -m clashcv calibrate shot.png --out calib.png --dump my_screen.yaml
@@ -164,6 +181,30 @@ Sprites are drawn back to front by foot position, so occlusion looks like the
 game's. Objects that are mostly hidden are left out of the labels. Mixing in
 your hand-labelled real frames will help. For many classes, train several
 specialised models and pass them all with `--weights a.pt b.pt` (combo).
+
+**4b. Fix the model's mistakes and retrain (recommended).** Your recording plays
+in the browser with the model's labels moving along with the troops. When one is
+wrong, click the troop, type what it really is and press Enter: the fix covers
+that troop for as long as it's on screen, and the video carries on.
+```bash
+python -m clashcv review match1.mp4 match2.mp4 --weights weights/best.pt   # label once, open the page
+python -m clashcv review                                                  # continue later
+python -m clashcv review-build --base data/cr                             # what you watched + original data
+python -m clashcv train-det review/data.yaml --model weights/best.pt --epochs 40 --device 0
+python -m clashcv review-score weights/best.pt runs/detect/clash/weights/best.pt   # old vs new
+```
+- **What you play counts as checked** and is trained on (one frame a second, two
+  around your fixes). So pause and fix what you see, or press "Too messy" to
+  leave a bit out.
+- **No label on a troop:** drag a box around it and type its name. The box follows
+  it, but drifts within a second or two. Draw it again where the troop is now and
+  press Enter; the path in between is filled in. Only parts near your boxes, or
+  between two of them at most 2.5 s apart, are trained on.
+- **Dashed yellow labels** are guesses. Unanswered ones are greyed out in training.
+- Only switch to the new weights if `review-score` says they're better. It scores
+  on a whole match kept out of training, so review at least two. Always pass
+  `--base`, or training forgets the other troops. New names need about 30+ examples.
+- Expect about 2.5 MB of disk per second of match in `review/`.
 
 **5. Card classifier.**
 ```bash
@@ -203,13 +244,20 @@ python -m clashcv train-policy eps/ --classes data/synth/classes.json
   If no bar is visible, the unit's half of the arena decides. So one class per
   unit type is enough.
 - **Elixir and tower HP** are read from bar fill (rightmost filled column),
-  not OCR. This is faster and isn't thrown off by the digits drawn on the bar.
-- **Action detection.** A hand slot changes, elixir drops by about the card's
-  cost, and a new ally track of the matching unit appears. That track's foot
-  position gives the deploy tile. `CARD_TO_UNITS` in `constants.py` maps cards
-  to the units they spawn.
+  not OCR. Elixir jumps must persist for a moment to count. Tower HP is `None`
+  while hidden and 0 once the tower is destroyed, which is decided from the
+  detected towers, because red ground looks like a full enemy bar.
+- **Tracking.** Boxes are matched to where each track should be by now, class and
+  side are voted over the track, and a unit is reported from its 3rd frame.
+- **Action detection.** A played card leaves its slot empty for about a second
+  and a *different* card replaces it; a cancelled drag brings the same card
+  back. The elixir drop then gives the time and the new unit (or, for flying
+  spells, the "-cost" popup) gives the tile. Plays are reported 1-3 s late, with
+  `frame_idx` set to the actual play. `units_for_card` in `constants.py` maps
+  cards to the units they spawn.
 - **Coordinates.** Everything is in relative screen boxes and an 18×32 tile
-  grid, so any resolution with the same aspect ratio works after calibration.
+  grid. `calibration.py` holds the reference geometry. Pass `t=` (seconds) to
+  `Perceiver.step` for live sources, or set `Perceiver.fps` for recordings.
 
 Use this for research and offline analysis. Automating play in live ladder
 matches is against Supercell's Terms of Service. Use friendly battles or

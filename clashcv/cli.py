@@ -13,6 +13,11 @@ def _cfg(a) -> ScreenConfig:
     return ScreenConfig.load(getattr(a, "config", None))
 
 
+def _auto_calibrate(a) -> bool:
+    """On unless the user supplied a layout or turned it off."""
+    return not a.config and not a.no_auto_calibrate
+
+
 def cmd_calibrate(a):
     import cv2
     cfg = _cfg(a)
@@ -90,7 +95,9 @@ def cmd_prepare_katacr(a):
 def cmd_train_det(a):
     from ultralytics import YOLO
 
-    model = YOLO(a.model)
+    from .detection.grow import for_dataset
+
+    model = YOLO(for_dataset(a.model, a.data))
     model.train(data=a.data, epochs=a.epochs, imgsz=a.imgsz, batch=a.batch, device=a.device,
                 project=a.project, name=a.name, plots=False,
                 # Clash sprites have a meaningful orientation & colour (team!) - keep aug mild.
@@ -125,7 +132,19 @@ def _perceiver(a, cfg):
         from .classification import ResNetCardClassifier, TemplateCardClassifier
 
         cards = TemplateCardClassifier(a.cards) if Path(a.cards).is_dir() else ResNetCardClassifier(a.cards)
-    return Perceiver(cfg, det, cards, ocr=TimerOCR() if a.ocr else None)
+    return Perceiver(cfg, det, cards, ocr=TimerOCR() if a.ocr else None,
+                     auto_calibrate=_auto_calibrate(a))
+
+
+def _source_fps(spec: str) -> float:
+    if Path(spec).is_dir():
+        return 30.0
+    import cv2
+
+    cap = cv2.VideoCapture(spec)
+    fps = cap.get(cv2.CAP_PROP_FPS)
+    cap.release()
+    return fps if 1 <= fps <= 240 else 30.0
 
 
 def _auto_crop(frame):
@@ -139,7 +158,7 @@ def _auto_crop(frame):
 
 def cmd_run(a):
     import cv2
-    from .capture import open_source
+    from .capture import is_live, open_source
     from .visualize import Renderer
 
     cfg = _cfg(a)
@@ -151,6 +170,10 @@ def cmd_run(a):
 
         agent = RuleAgent()
     writer = None
+    live = is_live(a.source)
+    if not live:  # recordings run on their own clock, live sources on the wall clock
+        per.fps = _source_fps(a.source) / max(1, a.stride)
+    announced = per.calibrated
     t0, n = time.time(), 0
     crop_box = tuple(map(int, a.crop.split(","))) if getattr(a, "crop", None) else None
     for frame in open_source(a.source, a.stride, latest=False if getattr(a, "all_frames", False) else None):
@@ -165,10 +188,13 @@ def cmd_run(a):
             ratio = cfg.apply_aspect(frame.shape[1], frame.shape[0])
             print(f"screen {frame.shape[1]}x{frame.shape[0]} (h/w {frame.shape[0] / frame.shape[1]:.2f})"
                   f" -> using {ratio} layout preset; pass --config to override")
-        st, actions, r = per.step(frame)
+        st, actions, r = per.step(frame, t=time.time() - t0 if live else None)
+        if per.calibrated and not announced:
+            print(f"[{st.frame_idx}] screen layout calibrated from the elixir bar and towers")
+            announced = True
         for act in actions:
             print(f"[{st.frame_idx}] played {act.card} (slot {act.slot}) at tile {act.tile}")
-        if agent:
+        if agent and per.calibrated:  # never tap through a guessed layout
             if ctrl is None:
                 from .policy import AdbController
 
@@ -192,6 +218,9 @@ def cmd_run(a):
         if n % 30 == 0:
             print(f"{n} frames  {n / (time.time() - t0):.1f} fps  elixir {st.elixir:.1f}  "
                   f"units {len(st.units)}  hand {st.hand}")
+    if not per.calibrated:
+        print("warning: couldn't calibrate the screen layout (elixir bar or towers not found), so elixir, "
+              "cards and HP may be wrong - run `calibrate` and pass --config")
     if writer:
         writer.release()
         print(f"saved labelled video to {a.save}")
@@ -216,7 +245,9 @@ def cmd_build_episode(a):
 
     cfg = _cfg(a)
     names = json.loads(Path(a.classes).read_text()) if a.classes else DETECTION_CLASSES
-    n = build_episode(VideoSource(a.video, a.stride), _perceiver(a, cfg), names, a.out)
+    per = _perceiver(a, cfg)
+    per.fps = _source_fps(a.video) / max(1, a.stride)
+    n = build_episode(VideoSource(a.video, a.stride), per, names, a.out)
     print(f"wrote {n} steps to {a.out}")
 
 
@@ -244,6 +275,61 @@ def cmd_download_weights(a):
     if a.from_dir is not None:
         return import_weights(a.from_dir, a.out, force=a.force)
     download(a.out, force=a.force)
+
+
+def cmd_review(a):
+    from .review.clip import clips
+    from .review.server import serve
+    from .review.store import ReviewStore
+
+    store = ReviewStore(a.dir)
+    if a.videos:
+        from .detection import ComboDetector
+        from .review.clip import LOW, scan
+
+        if not a.weights:
+            raise SystemExit("pass --weights, the detector that should label the recording")
+        for v in a.videos:
+            cap_frame = _first_frame(v)
+            crop = tuple(map(int, a.crop.split(","))) if a.crop else _auto_crop(cap_frame)
+            w, h = (crop[2], crop[3]) if crop else (cap_frame.shape[1], cap_frame.shape[0])
+            cfg = _cfg(a)
+            if not a.config:
+                cfg.apply_aspect(w, h)
+            det = ComboDetector.from_weights([a.weights], cfg, conf=LOW, device=a.device)
+            store.set_names([det.detectors[0].names[k] for k in sorted(det.detectors[0].names)])
+            print(f"labelling {v} (once per recording, takes a few minutes)")
+            scan(v, det, cfg, store, crop=crop, auto_calibrate=not a.config)
+    if not clips(store):
+        raise SystemExit(f"nothing to review in {a.dir} - pass a recording: review match.mp4 --weights best.pt")
+    if not a.no_serve:
+        serve(store, a.port, open_browser=not a.no_browser)
+
+
+def _first_frame(video: str):
+    """A frame from the middle: recordings often start on a black or loading screen."""
+    import cv2
+
+    cap = cv2.VideoCapture(video)
+    cap.set(cv2.CAP_PROP_POS_FRAMES, int(cap.get(cv2.CAP_PROP_FRAME_COUNT)) // 2)
+    ok, f = cap.read()
+    cap.release()
+    if not ok:
+        raise SystemExit(f"cannot read {video}")
+    return f
+
+
+def cmd_review_build(a):
+    from .review import build
+
+    y = build(a.dir, a.base, a.holdout, a.repeat)
+    print(f"wrote {y}\ntrain with: python -m clashcv train-det {y} --model <your best.pt> --epochs 40 --device 0")
+
+
+def cmd_review_score(a):
+    from .review import score
+
+    score(a.dir, a.weights, a.holdout, a.all, a.conf, a.device)
 
 
 def cmd_demo(a):
@@ -283,6 +369,8 @@ def main(argv=None):
         s.add_argument("--conf", type=float, default=0.35)
         s.add_argument("--imgsz", type=int, default=640)
         s.add_argument("--device", default=None)
+        s.add_argument("--no-auto-calibrate", action="store_true",
+                       help="use the aspect-ratio preset as is (auto-calibration is also off with --config)")
         s.add_argument("--stride", type=int, default=1, help="use every Nth frame")
         s.add_argument("--crop", help="x,y,w,h of the phone screen inside the video (default: auto)")
 
@@ -377,6 +465,27 @@ def main(argv=None):
     s = add("download-weights", cmd_download_weights, "download the pretrained detector + card classifier")
     s.add_argument("--from-dir", type=Path, help="verify and import best.pt and cards.pt offline")
     s.add_argument("--out", default="weights"); s.add_argument("--force", action="store_true")
+
+    s = add("review", cmd_review, "watch a match with the model's labels in your browser and fix them, to train on")
+    s.add_argument("videos", nargs="*", help="recordings to review (none = continue reviewing)")
+    s.add_argument("--dir", default="review", help="folder holding the recordings and your fixes")
+    s.add_argument("--weights", help="detector that labels the recordings")
+    s.add_argument("--crop", help="x,y,w,h of the phone screen inside the video (default: auto)")
+    s.add_argument("--device", default=None); s.add_argument("--port", type=int, default=8765)
+    s.add_argument("--no-browser", action="store_true", help="don't open the page automatically")
+    s.add_argument("--no-serve", action="store_true", help="only label the recordings")
+
+    s = add("review-build", cmd_review_build, "turn reviewed frames into a training set")
+    s.add_argument("--dir", default="review")
+    s.add_argument("--base", help="original training set to mix in, e.g. data/cr (keeps old troops from being forgotten)")
+    s.add_argument("--holdout", nargs="*", help="recording names kept out of training, for review-score")
+    s.add_argument("--repeat", type=int, default=5, help="times each reviewed frame is shown per epoch")
+
+    s = add("review-score", cmd_review_score, "compare detectors on your reviewed frames")
+    s.add_argument("weights", nargs="+"); s.add_argument("--dir", default="review")
+    s.add_argument("--holdout", nargs="*"); s.add_argument("--conf", type=float, default=0.35)
+    s.add_argument("--all", action="store_true", help="also score on frames used for training")
+    s.add_argument("--device", default=None)
 
     s = add("demo", cmd_demo, "self-contained demo: builds fake assets, trains, and runs (no game files needed)")
     s.add_argument("--out", default="runs/demo", help="cache folder (reused on later runs)")
