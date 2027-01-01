@@ -13,18 +13,18 @@ import zipfile
 from pathlib import Path
 
 REPO = "peachappellejuic/clashvision"
-RELEASE = "v0.1.0"
+RELEASE = "v0.2.0"
 BASE_URL = f"https://github.com/{REPO}/releases/download/{RELEASE}"
 API_URL = f"https://api.github.com/repos/{REPO}"
 
 # file -> (sha256, description)
 WEIGHTS = {
-    "best.pt": ("40d3006c8e962127d17a16e1ee917f05f20fef982bb92b60f62a0baf7d446ba9",
-                "YOLOv8 arena detector, 212 classes (KataCR dataset)"),
+    "best.pt": ("47842c016b2ee2a3f56ba8d99814443b4c8ff9b6f81b806a1ee7b3ab50c43851",
+                "YOLOv8 arena detector, 398 classes, incl. evolutions and heroes"),
     "cards.pt": ("d6291ed57e6fd99584b7fd2cad399c1cd1b880a4263f8d1c680bcc396bd412fb",
                  "ResNet18 hand-card classifier, 178 classes"),
     # unzipped to weights/best_int8_openvino_model/ - ~3.5x faster detector on CPU
-    "best_int8_openvino_model.zip": ("605b4ccdf23043797e106cec16fbfe451127c68f471fae2ade2bf271c0aebcf7",
+    "best_int8_openvino_model.zip": ("7cafee610d1b522ea4a961ed4a2ac58768703d104e355b905d154562ebb16c4d",
                                      "OpenVINO INT8 detector for fast live inference"),
 }
 

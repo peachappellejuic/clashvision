@@ -48,7 +48,7 @@ python -m clashcv annotate match.mp4 labelled.mp4 --weights weights/best.pt --ca
 If the release is unavailable, copy `best.pt` and `cards.pt` from the training
 machine into one folder. From this checkout run
 `python -m clashcv download-weights --from-dir "PATH_TO_FOLDER"`.
-This checks both files against the pinned v0.1.0 SHA-256 hashes before installing
+This checks both files against the pinned v0.2.0 SHA-256 hashes before installing
 either into `weights/`. It skips the optional OpenVINO archive. A mismatch
 may indicate a different checkpoint. Ask the trainer to confirm the version.
 `--force` allows replacing existing files and always checks the incoming hashes.
@@ -61,16 +61,26 @@ repo is enough. Or download the two files from the Releases page and put them in
 
 | file | model | trained on | classes |
 |---|---|---|---|
-| `best.pt` | YOLOv8 arena detector | [KataCR dataset](https://github.com/wty-yy/Clash-Royale-Detection-Dataset) (~7k real frames) + synthetic, 100 epochs | 212 (≈106 units/towers/bars × ally/enemy). Val mAP50 0.973, mAP50-95 0.873 |
-| `best_int8_openvino_model/` | same detector, OpenVINO INT8, 640×416 input | calibrated on `data/cr` | 212. Val mAP50 0.936 vs 0.943 for `best.pt`, ~3.5× faster on CPU |
+| `best.pt` | YOLOv8s arena detector | [KataCR dataset](https://github.com/wty-yy/Clash-Royale-Detection-Dataset) + frames from newer matches + synthetic, ~59k images | 398 (units, evolutions, heroes, towers and bars × ally/enemy) |
+| `best_int8_openvino_model/` | same detector, OpenVINO INT8, 640×416 input | calibrated on training frames | 398. About 15 ms a frame vs 98 ms for `best.pt` on a laptop CPU |
 | `cards.pt` | ResNet18 hand-card classifier | synthetic crops from card art + real crops of 11 cards | 178 (all 177 cards incl. evolutions + `empty`) |
 
-Limits: the detector only knows units in KataCR's dataset, so troops released
-since then aren't detected. Most cards in the classifier were learned from
-card art only, so check them on your own footage. The mAP above covers only
-the 56 classes that appear in the 585 held-out frames, mostly from the same
-recorder as the training data, so expect less on other phones, tower skins and
-newer cards. To
+How the detector compares with v0.1.0 (mAP50, on samples of the test frames):
+
+| test | v0.1.0 | v0.2.0 |
+|---|---|---|
+| 7 newer matches kept out of training | 0.50 | 0.82 |
+| KataCR's own held-out frames | 0.94 | 0.84 |
+
+Limits: on 159 troops labelled by hand in those newer matches, it named 109
+(69%) correctly, missed 34 and got the rest wrong. It often misses Golden
+Knight, Royal Ghost, Monk, Barbarians and Princess, and can call skeletons
+goblins. Some rare evolutions had few examples or none for one side, and
+Vines, Zap and several new evolutions couldn't be tested. Most labels for the
+newer matches were made by a model and partly checked by hand, so treat the
+scores as a guide. If you only need the older troops, v0.1.0 is still on the
+Releases page. Most cards in the card classifier were learned from card art
+only, so check them on your own footage. To
 train your own models, follow the Workflow section.
 
 ## Speed (live play)
